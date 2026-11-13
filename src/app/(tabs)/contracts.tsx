@@ -226,13 +226,13 @@ export default function ContractsAndEvidenceScreen() {
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
-                              style={styles.chatPillBtn}
+                              style={styles.chatIconBtn}
                               onPress={() => openPartyChat(contract)}
                               disabled={openingChatId === id}
                               activeOpacity={0.88}
+                              accessibilityLabel="Chat với bên còn lại"
                             >
-                              {openingChatId === id ? <ActivityIndicator size="small" color="#fff" /> : <MaterialCommunityIcons name="message-text-outline" size={15} color="#fff" />}
-                              <Text style={styles.primaryPillBtnText}>Chat bên còn lại</Text>
+                              {openingChatId === id ? <ActivityIndicator size="small" color="#fff" /> : <MaterialCommunityIcons name="message-text-outline" size={19} color="#fff" />}
                             </TouchableOpacity>
                           </>
                         )}
@@ -475,16 +475,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
-  chatPillBtn: {
+  chatIconBtn: {
     alignItems: 'center',
     backgroundColor: Colors.indigo,
     borderRadius: 11,
-    flex: 1.45,
-    flexDirection: 'row',
-    gap: 6,
+    flex: 0,
     justifyContent: 'center',
     minHeight: 42,
-    paddingHorizontal: 10,
+    width: 42,
   },
   disputeReasonText: {
     fontSize: 15,

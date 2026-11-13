@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -19,6 +19,7 @@ export default function ChatConversationScreen() {
   const [sending, setSending] = useState(false);
   const [page, setPage] = useState(1);
   const [hasOlder, setHasOlder] = useState(false);
+  const listRef = useRef<FlatList<ChatMessage>>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -67,14 +68,15 @@ export default function ChatConversationScreen() {
   };
 
   const canReply = Boolean(conversation) && (conversation?.type === 'DIRECT' || conversation?.supportStatus !== 'RESOLVED');
-  return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+  const keepComposerVisible = () => requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+  return <SafeAreaView style={styles.screen} edges={['top']}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
     <View style={styles.header}><TouchableOpacity onPress={() => router.back()} accessibilityLabel="Quay lại"><MaterialCommunityIcons name="arrow-left" size={24} color={Colors.navy} /></TouchableOpacity><View style={{ flex: 1, marginLeft: 14 }}><Text numberOfLines={1} style={styles.title}>{conversation?.displayTitle || 'Hội thoại'}</Text><Text style={styles.subtitle}>Trò chuyện giao dịch</Text></View></View>
-    {loading ? <ActivityIndicator style={{ flex: 1 }} color={Colors.navy} /> : <FlatList style={styles.list} contentContainerStyle={styles.listContent} data={messages} keyExtractor={(item) => item.id} inverted keyboardShouldPersistTaps="handled" ListFooterComponent={hasOlder ? <TouchableOpacity onPress={loadOlder} style={styles.older}><Text style={styles.olderText}>Tải tin nhắn cũ</Text></TouchableOpacity> : undefined} ListEmptyComponent={<Text style={styles.empty}>Chưa có tin nhắn. Hãy bắt đầu cuộc trò chuyện.</Text>} renderItem={({ item }) => {
+    {loading ? <ActivityIndicator style={{ flex: 1 }} color={Colors.navy} /> : <FlatList ref={listRef} style={styles.list} contentContainerStyle={styles.listContent} data={messages} keyExtractor={(item) => item.id} inverted keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" ListFooterComponent={hasOlder ? <TouchableOpacity onPress={loadOlder} style={styles.older}><Text style={styles.olderText}>Tải tin nhắn cũ</Text></TouchableOpacity> : undefined} ListEmptyComponent={<Text style={styles.empty}>Chưa có tin nhắn. Hãy bắt đầu cuộc trò chuyện.</Text>} renderItem={({ item }) => {
       const mine = item.senderId.toLowerCase() === user?.userId?.toLowerCase();
       if (item.messageType === 'SYSTEM') return <Text style={styles.system}>{item.content}</Text>;
       return <View style={[styles.messageRow, mine && styles.messageMine]}><View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}><Text style={[styles.messageText, mine && styles.messageTextMine]}>{item.content}</Text>{item.attachmentUrl && <TouchableOpacity disabled={item.isAttachmentExpired} onPress={() => Linking.openURL(item.attachmentUrl!)}><Text style={[styles.attachment, mine && { color: '#DCE5FF' }]}>{item.isAttachmentExpired ? 'Tệp đã hết hạn' : item.attachmentFileName || 'Mở tệp đính kèm'}</Text></TouchableOpacity>}<Text style={[styles.messageTime, mine && styles.messageTimeMine]}>{new Date(item.createdDate).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}{mine ? item.isRead ? '  ✓✓' : '  ✓' : ''}</Text></View></View>;
     }} />}
-    {canReply && <View style={styles.composer}><TextInput style={styles.input} value={draft} onChangeText={setDraft} placeholder="Nhập tin nhắn…" placeholderTextColor={Colors.textMuted} multiline maxLength={2000} textAlignVertical="center" /><TouchableOpacity style={[styles.send, (!draft.trim() || sending) && { opacity: 0.45 }]} onPress={send} disabled={!draft.trim() || sending} accessibilityLabel="Gửi tin nhắn">{sending ? <ActivityIndicator color="#fff" size="small" /> : <MaterialCommunityIcons name="send" size={19} color="#fff" />}</TouchableOpacity></View>}
+    {canReply && <View style={styles.composer}><TextInput style={styles.input} value={draft} onChangeText={setDraft} onFocus={keepComposerVisible} placeholder="Nhập tin nhắn…" placeholderTextColor={Colors.textMuted} multiline maxLength={2000} textAlignVertical="center" /><TouchableOpacity style={[styles.send, (!draft.trim() || sending) && { opacity: 0.45 }]} onPress={send} disabled={!draft.trim() || sending} accessibilityLabel="Gửi tin nhắn">{sending ? <ActivityIndicator color="#fff" size="small" /> : <MaterialCommunityIcons name="send" size={19} color="#fff" />}</TouchableOpacity></View>}
   </KeyboardAvoidingView></SafeAreaView>;
 }
 
