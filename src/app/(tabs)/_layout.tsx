@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Shadows } from '../../constants/theme';
+import { BorderRadius, Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 
 function TabIconBubble({
@@ -29,7 +29,7 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
 
   if (!isLoading && !isAuthenticated) {
-    return <Redirect href="/login" />;
+    return <Redirect href="/welcome" />;
   }
 
   const bottomOffset = Math.max(insets.bottom, 12) + 6;

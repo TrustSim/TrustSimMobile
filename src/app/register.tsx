@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -12,9 +12,9 @@ import {
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { AuthBackdrop } from '../components/AuthBackdrop';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
-import { Header } from '../components/Header';
 import { Input } from '../components/Input';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +30,7 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const handleRegister = async () => {
     if (!userName.trim() || !email.trim() || !password || !confirmPassword) {
@@ -80,28 +81,31 @@ export default function RegisterScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <Header title="Đăng Ký Tài Khoản" showBack onBack={() => router.back()} />
+      <StatusBar style="light" />
+      <AuthBackdrop />
+      <TouchableOpacity style={styles.backButton} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Quay lại">
+        <MaterialCommunityIcons name="arrow-left" size={22} color="#FFFFFF" />
+        <Text style={styles.backLabel}>Đăng ký</Text>
+      </TouchableOpacity>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Logo Brand Header */}
-          <View style={styles.brandHeader}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <View style={styles.card}>
+            <View style={styles.brandHeader}>
             <Image
               source={require('../../assets/images/logo/TrustSim-Logo.png')}
               style={styles.brandLogo}
               resizeMode="contain"
             />
-          </View>
-
-          <Card style={styles.card}>
+            </View>
             <View style={styles.cardHeader}>
               <View style={styles.badgeStep}>
                 <Text style={styles.badgeStepText}>Bước 1 / 2</Text>
               </View>
-              <Text style={styles.formTitle}>Tạo Tài Khoản Mới</Text>
+              <Text style={styles.formTitle}>Tạo tài khoản.</Text>
               <Text style={styles.formSubtitle}>
                 Hệ thống sẽ gửi mã xác thực 6 số đến email của bạn ở bước kế tiếp
               </Text>
@@ -141,6 +145,7 @@ export default function RegisterScreen() {
               value={password}
               onChangeText={setPassword}
               isPassword
+              onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180)}
               hint="Tối thiểu 6 ký tự"
               leftIcon={<MaterialCommunityIcons name="lock-outline" size={18} color={Colors.textSecondary} />}
             />
@@ -151,11 +156,12 @@ export default function RegisterScreen() {
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               isPassword
+              onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180)}
               leftIcon={<MaterialCommunityIcons name="lock-check-outline" size={18} color={Colors.textSecondary} />}
             />
 
             <Button
-              title="TIẾP TỤC"
+              title="Tiếp tục xác thực email"
               variant="primary"
               size="lg"
               loading={loading}
@@ -169,7 +175,7 @@ export default function RegisterScreen() {
                 <Text style={styles.loginLinkText}>Đăng nhập</Text>
               </TouchableOpacity>
             </View>
-          </Card>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -179,26 +185,35 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#07142D',
   },
+  backButton: { minHeight: 48, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  backLabel: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
-    padding: Spacing.xl,
+    padding: 22,
     paddingBottom: Spacing.xxxl,
   },
   brandHeader: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: Spacing.md,
   },
   brandLogo: {
-    width: 200,
-    height: 54,
+    width: 155,
+    height: 46,
   },
   card: {
-    padding: Spacing.xl,
-    borderRadius: BorderRadius.lg,
+    padding: 18,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    shadowColor: Colors.navy,
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 8,
   },
   cardHeader: {
     marginBottom: Spacing.lg,
@@ -217,8 +232,9 @@ const styles = StyleSheet.create({
     color: Colors.blue,
   },
   formTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 30,
+    fontWeight: '600',
+    letterSpacing: -1.4,
     color: Colors.navy,
   },
   formSubtitle: {

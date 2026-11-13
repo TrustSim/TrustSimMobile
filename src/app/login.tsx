@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -13,8 +13,9 @@ import {
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { AuthBackdrop } from '../components/AuthBackdrop';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +30,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const handleLogin = async () => {
     if (!userNameOrEmail.trim() || !password) {
@@ -57,13 +59,15 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="light" />
+      <AuthBackdrop />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Logo Brand Header từ frontend */}
-          <View style={styles.brandContainer}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <View style={styles.formCard}>
+            <View style={styles.brandContainer}>
             <Image
               source={require('../../assets/images/logo/TrustSim-Logo.png')}
               style={styles.brandLogo}
@@ -72,11 +76,9 @@ export default function LoginScreen() {
             <Text style={styles.brandSubtitle}>
               Nền Tảng Giao Dịch & Chuyển Nhượng SIM Có Kiểm Chứng
             </Text>
-          </View>
-
-          {/* Form Card */}
-          <Card style={styles.formCard}>
-            <Text style={styles.formTitle}>Đăng Nhập Tài Khoản</Text>
+            </View>
+            <Text style={styles.formTitle}>Chào mừng trở lại.</Text>
+            <Text style={styles.subtitle}>Đăng nhập để quản lý ví, SIM sở hữu và hợp đồng.</Text>
 
             {error && (
               <View style={styles.errorAlert}>
@@ -100,11 +102,12 @@ export default function LoginScreen() {
               value={password}
               onChangeText={setPassword}
               isPassword
+              onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180)}
               leftIcon={<MaterialCommunityIcons name="lock-outline" size={18} color={Colors.textSecondary} />}
             />
 
             <Button
-              title="ĐĂNG NHẬP"
+              title="Đăng nhập"
               variant="primary"
               size="lg"
               loading={loading}
@@ -130,7 +133,7 @@ export default function LoginScreen() {
                 <Text style={styles.registerLinkText}>Đăng ký ngay</Text>
               </TouchableOpacity>
             </View>
-          </Card>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -140,42 +143,50 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#07142D',
   },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
-    padding: Spacing.xl,
+    padding: 22,
     justifyContent: 'center',
     flexGrow: 1,
   },
   brandContainer: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: Spacing.xl,
   },
   brandLogo: {
-    width: 220,
-    height: 64,
+    width: 155,
+    height: 46,
     marginBottom: Spacing.xs,
   },
   brandSubtitle: {
     fontSize: 13,
     color: Colors.textSecondary,
-    textAlign: 'center',
+    textAlign: 'left',
     marginTop: Spacing.xs,
   },
   formCard: {
-    padding: Spacing.xl,
-    borderRadius: BorderRadius.lg,
+    padding: 20,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    shadowColor: Colors.navy,
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 8,
   },
   formTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 31,
+    fontWeight: '600',
     color: Colors.navy,
-    marginBottom: Spacing.lg,
-    textAlign: 'center',
+    marginBottom: 4,
+    letterSpacing: -1.4,
   },
+  subtitle: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21, marginBottom: 22 },
   errorAlert: {
     flexDirection: 'row',
     alignItems: 'center',

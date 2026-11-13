@@ -13,7 +13,7 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Spacing } from '../../constants/theme';
+import { BorderRadius, Colors } from '../../constants/theme';
 import {
   ContractTimeline,
   isTradeAwaitingSignature,
@@ -219,6 +219,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -342,6 +343,16 @@ export default function HomeScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Thao tác nhanh</Text></View>
+        <View style={styles.quickGrid}>
+          {quickActions.filter(item => ['register-sim', 'handover', 'verify-sim', 'sim-vault'].includes(item.key)).map(item => (
+            <TouchableOpacity key={item.key} style={styles.quickTile} onPress={item.onPress} activeOpacity={0.78} accessibilityRole="button" accessibilityLabel={item.label}>
+              <View style={styles.quickIconCircle}><MaterialCommunityIcons name={item.icon} size={21} color={Colors.navy} /></View>
+              <Text style={styles.quickTileLabel} numberOfLines={1}>{item.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
 
         {/* ─── 3. OWNED SIM SHOWCASE CARDS (SIM SỞ HỮU) ─── */}
@@ -476,45 +487,6 @@ export default function HomeScreen() {
           </ScrollView>
         )}
 
-        {/* ─── 4. QUICK ACTIONS ─── */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Tiện ích</Text>
-        </View>
-
-        <View style={styles.quickGrid}>
-          {quickActions.map((item) => (
-            <TouchableOpacity
-              key={item.key}
-              style={styles.quickTile}
-              onPress={item.onPress}
-              activeOpacity={0.78}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-            >
-              <View
-                style={[
-                  styles.quickIconCircle,
-                  item.accent && styles.quickIconCircleAccent,
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name={item.icon}
-                  size={20}
-                  color={item.accent ? '#FFFFFF' : Colors.navy}
-                />
-              </View>
-              <Text
-                style={styles.quickTileLabel}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
         {/* ─── 5. ACTIVE TRANSACTIONS & CONTRACTS ─── */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleGroup}>
@@ -636,8 +608,9 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F7FB',
+    backgroundColor: Colors.cloud1,
   },
+  cloudGlow: { position: 'absolute', top: 76, right: -85, width: 260, height: 260, borderRadius: 130, backgroundColor: '#DFE5FF', opacity: 0.85 },
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -704,7 +677,7 @@ const styles = StyleSheet.create({
   // 2. Hero Balance Card
   heroCard: {
     backgroundColor: Colors.navy,
-    borderRadius: 28,
+    borderRadius: 18,
     padding: 20,
     marginBottom: 26,
     shadowColor: '#001743',
@@ -884,8 +857,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   simCardStage: {
-    backgroundColor: '#EEF1FA',
-    borderRadius: 22,
+    backgroundColor: '#DFE5FF',
+    borderRadius: 13,
     padding: 16,
     minHeight: 148,
     justifyContent: 'space-between',
@@ -1029,9 +1002,9 @@ const styles = StyleSheet.create({
   quickTile: {
     width: '22.5%',
     flexGrow: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    paddingVertical: 14,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderRadius: 13,
+    paddingVertical: 10,
     paddingHorizontal: SCREEN_WIDTH < 360 ? 3 : 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1041,8 +1014,8 @@ const styles = StyleSheet.create({
   quickIconCircle: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F1F4FB',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
@@ -1063,8 +1036,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   tradeRowCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderRadius: 13,
     padding: 16,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.05)',
