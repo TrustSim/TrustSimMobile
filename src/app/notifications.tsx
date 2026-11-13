@@ -19,6 +19,21 @@ import type { NotificationDto, NotificationType } from '../types';
 
 type FilterTab = 'ALL' | 'UNREAD' | 'READ';
 
+function getTradeReferenceId(item: NotificationDto): string | null {
+  const referenceType = item.referenceType?.toLowerCase();
+  const tradeTypes = [
+    'AUCTION_WON',
+    'TRADE_TRANSFERRING_SIM',
+    'CONTRACT_SIGNING_REQUIRED',
+    'CONTRACT_FULLY_SIGNED',
+    'SELLER_SIGNING_TIMEOUT_AUTO_ENFORCED',
+  ];
+  return item.referenceId &&
+    (referenceType === 'tradetransaction' || referenceType === 'trade' || tradeTypes.includes(item.notificationType.toUpperCase()))
+    ? item.referenceId
+    : null;
+}
+
 interface NotificationVisual {
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   color: string;
@@ -197,14 +212,9 @@ export default function NotificationsScreen() {
   const handleNavigateFromNotification = (item: NotificationDto) => {
     setSelectedNotification(null);
 
-    // If trade transaction reference
-    if (
-      item.referenceType === 'TradeTransaction' ||
-      item.referenceType === 'Trade' ||
-      item.actionUrl?.includes('contract')
-    ) {
-      const tradeId = item.referenceId || item.id;
-      router.push(`/contract/${tradeId}` as any);
+    const tradeId = getTradeReferenceId(item);
+    if (tradeId) {
+      router.push({ pathname: '/contract/[tradeId]', params: { tradeId } });
       return;
     }
 
@@ -414,10 +424,7 @@ export default function NotificationsScreen() {
             {selectedNotification && (() => {
               const visual = getNotificationVisual(selectedNotification.notificationType);
               const formattedTime = formatNotificationTime(selectedNotification.createdDate);
-              const hasAction =
-                selectedNotification.referenceType === 'TradeTransaction' ||
-                selectedNotification.referenceType === 'Trade' ||
-                selectedNotification.actionUrl;
+              const hasAction = Boolean(getTradeReferenceId(selectedNotification) || selectedNotification.actionUrl);
 
               return (
                 <>

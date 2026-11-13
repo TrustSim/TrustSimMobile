@@ -24,6 +24,7 @@ import { BorderRadius, Colors, Shadows, Spacing } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { extractErrorMessage } from '../../services/apiClient';
 import { contractService } from '../../services/contractService';
+import { chatService } from '../../services/chatService';
 import { ContractPreviewDto, TradeTransactionDto } from '../../types';
 
 export default function ContractPreviewScreen() {
@@ -35,6 +36,7 @@ export default function ContractPreviewScreen() {
   const [trade, setTrade] = useState<TradeTransactionDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [openingChat, setOpeningChat] = useState(false);
 
   // OTP states (inline & modal)
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -240,6 +242,19 @@ export default function ContractPreviewScreen() {
   const isSeller = Boolean(
     currentUserId && trade?.sellerId && trade.sellerId.toLowerCase() === currentUserId
   );
+  const openPartyChat = async () => {
+    const targetUserId = isBuyer ? trade?.sellerId : isSeller ? trade?.buyerId : undefined;
+    if (!targetUserId || !isFullySigned || openingChat) return;
+    setOpeningChat(true);
+    try {
+      const conversation = await chatService.direct(targetUserId);
+      router.push({ pathname: '/messages/[id]', params: { id: conversation.id } });
+    } catch (error) {
+      Alert.alert('Không thể mở hội thoại', extractErrorMessage(error));
+    } finally {
+      setOpeningChat(false);
+    }
+  };
 
   // Xác định người dùng hiện tại đã ký hay chưa
   const hasCurrentUserSigned = isBuyer
@@ -542,6 +557,12 @@ export default function ContractPreviewScreen() {
         {/* TRẠNG THÁI: CẢ HAI BÊN ĐÃ KÝ XONG -> Mở khóa bước Chụp bằng chứng sang tên */}
         {isFullySigned && (
           <View style={styles.actionsContainer}>
+            {(isBuyer || isSeller) && (
+              <TouchableOpacity style={styles.secondaryActionBtn} onPress={openPartyChat} disabled={openingChat} accessibilityRole="button">
+                <MaterialCommunityIcons name="message-text-outline" size={18} color={Colors.navy} />
+                <Text style={styles.secondaryActionText}>{openingChat ? 'Đang mở hội thoại…' : 'Nhắn tin với bên còn lại'}</Text>
+              </TouchableOpacity>
+            )}
             <View style={styles.certCard}>
               <MaterialCommunityIcons name="shield-check" size={24} color={Colors.success} />
               <View style={{ flex: 1 }}>

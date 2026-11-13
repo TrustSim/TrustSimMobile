@@ -443,6 +443,15 @@ export default function IdentityAccountScreen() {
                 <Text style={styles.quickSettingText}>Đổi mật khẩu</Text>
               </TouchableOpacity>
             </View>
+            <TouchableOpacity
+              style={[styles.quickSettingBtn, { marginTop: 12, width: '100%', flexDirection: 'row', gap: 10 }]}
+              onPress={() => router.push('/messages/index')}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+            >
+              <MaterialCommunityIcons name="message-text-outline" size={18} color="#001743" />
+              <Text style={styles.quickSettingText}>Tin nhắn giao dịch</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           /* ─── TAB 2: LỊCH SỬ GỬI ĐỊNH DANH EKYC ─── */
