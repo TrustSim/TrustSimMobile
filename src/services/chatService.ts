@@ -43,6 +43,10 @@ export const chatService = {
     const response = await apiClient.post<ApiResponse<ChatConversation>>('/chat/conversations/direct', { targetUserId });
     return dataOrThrow(response.data, 'Không thể mở hội thoại');
   },
+  async support(initialMessage?: string): Promise<ChatConversation> {
+    const response = await apiClient.post<ApiResponse<ChatConversation>>('/chat/conversations/support', { initialMessage });
+    return dataOrThrow(response.data, 'Không thể mở hội thoại hỗ trợ');
+  },
   async send(id: string, content: string): Promise<ChatMessage> {
     const body = new FormData();
     body.append('Content', content.trim());

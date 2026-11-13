@@ -66,7 +66,7 @@ export default function ChatConversationScreen() {
     catch (error) { Alert.alert('Không thể tải tin cũ', extractErrorMessage(error)); }
   };
 
-  const canReply = conversation?.type === 'DIRECT';
+  const canReply = Boolean(conversation) && (conversation?.type === 'DIRECT' || conversation?.supportStatus !== 'RESOLVED');
   return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
     <View style={styles.header}><TouchableOpacity onPress={() => router.back()} accessibilityLabel="Quay lại"><MaterialCommunityIcons name="arrow-left" size={24} color={Colors.navy} /></TouchableOpacity><View style={{ flex: 1, marginLeft: 14 }}><Text numberOfLines={1} style={styles.title}>{conversation?.displayTitle || 'Hội thoại'}</Text><Text style={styles.subtitle}>Trò chuyện giao dịch</Text></View></View>
     {loading ? <ActivityIndicator style={{ flex: 1 }} color={Colors.navy} /> : <FlatList style={styles.list} contentContainerStyle={styles.listContent} data={messages} keyExtractor={(item) => item.id} inverted keyboardShouldPersistTaps="handled" ListFooterComponent={hasOlder ? <TouchableOpacity onPress={loadOlder} style={styles.older}><Text style={styles.olderText}>Tải tin nhắn cũ</Text></TouchableOpacity> : undefined} ListEmptyComponent={<Text style={styles.empty}>Chưa có tin nhắn. Hãy bắt đầu cuộc trò chuyện.</Text>} renderItem={({ item }) => {

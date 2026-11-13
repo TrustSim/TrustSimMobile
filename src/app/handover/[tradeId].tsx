@@ -419,6 +419,9 @@ export default function SimHandoverScreen() {
       : evidenceList.length > 0
       ? 'PendingVerification'
       : 'PendingTransfer';
+  // Không ẩn CTA chỉ vì một bản API cũ chưa trả canSubmitProof/isSeller.
+  // Màn hình này đã là bước Chuyển nhượng SIM; backend vẫn là nơi kiểm tra quyền nộp thực tế.
+  const canUploadTransferProof = currentStep === 'PendingTransfer';
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -456,7 +459,7 @@ export default function SimHandoverScreen() {
         </View>
 
         {/* BƯỚC 1: Nộp biên nhận chuyển nhượng SIM tại nhà mạng */}
-        {progress?.canSubmitProof && <View style={styles.checklistCard}>
+        {canUploadTransferProof && <View style={styles.checklistCard}>
           <View style={styles.stepPillRow}>
             <View style={styles.stepBadge}>
               <Text style={styles.stepBadgeText}>BƯỚC 1 · BẰNG CHỨNG SANG TÊN (SAU KHI ĐÃ KÝ HỢP ĐỒNG)</Text>
@@ -508,9 +511,7 @@ export default function SimHandoverScreen() {
             accessibilityLabel="Mở máy ảnh chụp bằng chứng sang tên SIM"
           >
             <MaterialCommunityIcons name="camera-plus" size={20} color="#fff" />
-            <Text style={styles.captureCtaText}>
-              {submittingProof ? 'Đang tải biên nhận...' : 'Tải Biên Nhận Chuyển Nhượng SIM'}
-            </Text>
+            <Text style={styles.captureCtaText}>{submittingProof ? 'Đang tải biên nhận...' : 'Chụp & Tải Biên Nhận Chuyển Nhượng'}</Text>
           </TouchableOpacity>
         </View>}
 
@@ -531,7 +532,7 @@ export default function SimHandoverScreen() {
           </View>
         ) : (
           evidenceList.map((item) => (
-            <EvidenceCard key={item.id} evidence={item} onRetake={progress?.canSubmitProof ? handleRetakeEvidence : undefined} />
+            <EvidenceCard key={item.id} evidence={item} onRetake={canUploadTransferProof ? handleRetakeEvidence : undefined} />
           ))
         )}
 

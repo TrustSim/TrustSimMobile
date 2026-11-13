@@ -6,6 +6,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Colors } from '../constants/theme';
 import { AuthProvider } from '../context/AuthContext';
+import { SupportChatWidget } from '../components/trust/SupportChatWidget';
 
 SplashScreen.preventAutoHideAsync().catch(() => { });
 
@@ -55,7 +56,9 @@ export default function RootLayout() {
           <Stack.Screen name="trades/[tradeId]" options={{ headerShown: false }} />
           <Stack.Screen name="handover/[tradeId]" options={{ headerShown: false }} />
           <Stack.Screen name="dispute/[tradeId]" options={{ headerShown: false }} />
+          <Stack.Screen name="ai-assistant" options={{ headerShown: false }} />
         </Stack>
+        <SupportChatWidget />
       </AuthProvider>
     </SafeAreaProvider>
   );

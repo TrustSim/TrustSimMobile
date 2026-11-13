@@ -14,6 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/theme';
 import { ContractTimeline } from '../../components/trust/ContractTimeline';
 import { contractService } from '../../services/contractService';
+import { chatService } from '../../services/chatService';
+import { useAuth } from '../../context/AuthContext';
 import type { TradeTransactionDto } from '../../types';
 
 function getTradeStage(status?: string) {
@@ -27,10 +29,22 @@ function getTradeStage(status?: string) {
 
 export default function ContractsAndEvidenceScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [contracts, setContracts] = useState<TradeTransactionDto[]>([]);
+  const [openingChatId, setOpeningChatId] = useState<string | null>(null);
+
+  const openPartyChat = async (trade: TradeTransactionDto) => {
+    const targetId = trade.buyerId === user?.userId ? trade.sellerId : trade.buyerId;
+    if (!targetId) return;
+    setOpeningChatId(trade.id);
+    try {
+      const conversation = await chatService.direct(targetId);
+      router.push({ pathname: '/messages/[id]', params: { id: conversation.id } });
+    } finally { setOpeningChatId(null); }
+  };
 
   const fetchAllData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -210,6 +224,15 @@ export default function ContractsAndEvidenceScreen() {
                               <Text style={styles.primaryPillBtnText}>
                                 {isCompleted ? 'Xem hồ sơ' : 'Theo dõi giao dịch'}
                               </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.chatPillBtn}
+                              onPress={() => openPartyChat(contract)}
+                              disabled={openingChatId === id}
+                              activeOpacity={0.88}
+                            >
+                              {openingChatId === id ? <ActivityIndicator size="small" color="#fff" /> : <MaterialCommunityIcons name="message-text-outline" size={15} color="#fff" />}
+                              <Text style={styles.primaryPillBtnText}>Chat bên còn lại</Text>
                             </TouchableOpacity>
                           </>
                         )}
@@ -451,6 +474,17 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  chatPillBtn: {
+    alignItems: 'center',
+    backgroundColor: Colors.indigo,
+    borderRadius: 11,
+    flex: 1.45,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    minHeight: 42,
+    paddingHorizontal: 10,
   },
   disputeReasonText: {
     fontSize: 15,
