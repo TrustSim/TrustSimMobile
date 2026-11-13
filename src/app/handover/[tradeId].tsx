@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -53,13 +53,13 @@ export default function SimHandoverScreen() {
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
 
   const fetchProgress = useCallback(
-    async (silent = false) => {
+    async (silent = false, background = false) => {
       if (!tradeId) {
         setLoading(false);
         setProgress(null);
         return;
       }
-      if (silent) setRefreshing(true);
+      if (silent && !background) setRefreshing(true);
       else setLoading(true);
 
       try {
@@ -126,9 +126,17 @@ export default function SimHandoverScreen() {
     [tradeId]
   );
 
+  useFocusEffect(useCallback(() => {
+    void fetchProgress();
+    const timer = setInterval(() => { void fetchProgress(true, true); }, 15000);
+    return () => clearInterval(timer);
+  }, [fetchProgress]));
+
   useEffect(() => {
-    fetchProgress();
-  }, [fetchProgress]);
+    if (!tradeId || trade?.status !== 'PendingSignature') return;
+    if (contract?.isFullySigned || contract?.contractStatus === 'FULLY_SIGNED') return;
+    router.replace(`/contract/${tradeId}`);
+  }, [tradeId, trade?.status, contract?.isFullySigned, contract?.contractStatus, router]);
 
   const openProofCamera = async () => {
     const allowed = cameraPermission?.granted || (await requestCameraPermission()).granted;

@@ -159,7 +159,7 @@ export default function ContractsAndEvidenceScreen() {
             {loading && contracts.length === 0 ? (
               <View style={styles.emptyPanel}>
                 <ActivityIndicator size="small" color={Colors.navy} />
-                <Text style={styles.emptyDesc}>Đang tải danh sách hợp đồng...</Text>
+                <Text style={styles.emptyDesc}>Đang tải danh sách giao dịch...</Text>
               </View>
             ) : contracts.length === 0 ? (
               <View style={styles.emptyPanel}>
@@ -170,9 +170,9 @@ export default function ContractsAndEvidenceScreen() {
                     color="#001743"
                   />
                 </View>
-                <Text style={styles.emptyTitle}>Chưa có hợp đồng chuyển nhượng</Text>
+                <Text style={styles.emptyTitle}>Chưa có giao dịch chuyển nhượng</Text>
                 <Text style={styles.emptyDesc}>
-                  Các giao dịch mua bán SIM đang ký OTP hoặc chờ sang tên sẽ hiển thị tại đây.
+                  Các giao dịch mua bán SIM từ ký quỹ đến giải ngân sẽ hiển thị tại đây.
                 </Text>
               </View>
             ) : (
@@ -183,9 +183,7 @@ export default function ContractsAndEvidenceScreen() {
                   const pendingEscrow = contract.status === 'PendingEscrow';
                   const isCompleted =
                     contract.status === 'Completed' || contract.status === 'COMPLETED';
-                  const primaryRoute = awaitingSign
-                    ? `/contract/${id}`
-                    : `/handover/${id}`;
+                  const primaryRoute = `/trades/${id}`;
                   const stage = getTradeStage(contract.status);
 
                   return (
@@ -243,7 +241,7 @@ export default function ContractsAndEvidenceScreen() {
                         {awaitingSign ? (
                           <TouchableOpacity
                             style={[styles.primaryPillBtn, { flex: 1 }]}
-                            onPress={() => router.push(`/contract/${id}`)}
+                            onPress={() => router.push(primaryRoute as any)}
                             activeOpacity={0.88}
                           >
                             <MaterialCommunityIcons
@@ -254,7 +252,7 @@ export default function ContractsAndEvidenceScreen() {
                             <Text style={styles.primaryPillBtnText}>Ký hợp đồng bằng OTP</Text>
                           </TouchableOpacity>
                         ) : pendingEscrow ? (
-                          <TouchableOpacity style={[styles.primaryPillBtn, { flex: 1 }]} onPress={() => router.push(`/handover/${id}`)} activeOpacity={0.88}>
+                          <TouchableOpacity style={[styles.primaryPillBtn, { flex: 1 }]} onPress={() => router.push(primaryRoute as any)} activeOpacity={0.88}>
                             <Text style={styles.primaryPillBtnText}>Theo dõi ký quỹ</Text>
                             <MaterialCommunityIcons name="arrow-right" size={16} color="#FFFFFF" />
                           </TouchableOpacity>
@@ -275,7 +273,7 @@ export default function ContractsAndEvidenceScreen() {
 
                             <TouchableOpacity
                               style={styles.primaryPillBtn}
-                              onPress={() => router.push(`/handover/${id}`)}
+                              onPress={() => router.push(primaryRoute as any)}
                               activeOpacity={0.88}
                             >
                               <MaterialCommunityIcons
@@ -284,7 +282,7 @@ export default function ContractsAndEvidenceScreen() {
                                 color="#FFFFFF"
                               />
                               <Text style={styles.primaryPillBtnText}>
-                                {isCompleted ? 'Xem hồ sơ' : 'Theo dõi sang tên'}
+                                {isCompleted ? 'Xem hồ sơ' : 'Theo dõi giao dịch'}
                               </Text>
                             </TouchableOpacity>
                           </>
@@ -317,14 +315,14 @@ export default function ContractsAndEvidenceScreen() {
                 </View>
                 <Text style={styles.emptyTitle}>Không có khiếu nại phát sinh</Text>
                 <Text style={styles.emptyDesc}>
-                  Tất cả hợp đồng chuyển nhượng của bạn đang diễn ra an toàn.
+                  Các giao dịch chuyển nhượng của bạn đang diễn ra an toàn.
                 </Text>
                 <TouchableOpacity
                   style={styles.switchBackPill}
                   onPress={() => setSegment('handover')}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.switchBackPillText}>Xem danh sách hợp đồng</Text>
+                  <Text style={styles.switchBackPillText}>Xem danh sách giao dịch</Text>
                 </TouchableOpacity>
               </View>
             ) : (

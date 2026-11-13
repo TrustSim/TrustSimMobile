@@ -214,7 +214,7 @@ export default function NotificationsScreen() {
 
     const tradeId = getTradeReferenceId(item);
     if (tradeId) {
-      router.push({ pathname: '/contract/[tradeId]', params: { tradeId } });
+      router.push({ pathname: '/trades/[tradeId]', params: { tradeId } } as any);
       return;
     }
 

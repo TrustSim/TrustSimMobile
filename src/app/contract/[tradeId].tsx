@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BiometricPromptModal } from '../../components/BiometricPromptModal';
@@ -37,6 +37,7 @@ export default function ContractPreviewScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [openingChat, setOpeningChat] = useState(false);
+  const signedThisSessionRef = React.useRef(false);
 
   // OTP states (inline & modal)
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -96,6 +97,17 @@ export default function ContractPreviewScreen() {
   useEffect(() => {
     fetchContract();
   }, [fetchContract]);
+
+  useFocusEffect(useCallback(() => {
+    if (!signedThisSessionRef.current || !tradeId || !contract) return;
+    if (contract.isFullySigned || contract.contractStatus === 'FULLY_SIGNED' || (contract.buyerSigned && contract.sellerSigned)) {
+      signedThisSessionRef.current = false;
+      router.replace(`/handover/${tradeId}`);
+      return;
+    }
+    const timer = setInterval(() => { void fetchContract(true); }, 10000);
+    return () => clearInterval(timer);
+  }, [contract, tradeId, fetchContract, router]));
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -157,6 +169,7 @@ export default function ContractPreviewScreen() {
       setShowBiometrics(false);
 
       if (res.success) {
+        signedThisSessionRef.current = true;
         setOtpCode('');
         await Promise.allSettled([fetchContract(true), refreshWallet()]);
 
@@ -165,21 +178,8 @@ export default function ContractPreviewScreen() {
         );
 
         if (fullySignedNow) {
-          Alert.alert(
-            'Đã Ký Đủ 2 Bên · Mở Khóa Bước Bàn Giao',
-            res.data?.message ||
-            'Cả Bên Mua và Bên Bán đã hoàn tất ký hợp đồng bằng OTP. Hệ thống đã mở khóa bước Chụp bằng chứng sang tên SIM.',
-            [
-              {
-                text: 'Ở lại xem hợp đồng',
-                style: 'cancel',
-              },
-              {
-                text: 'Chuyển Đến Bằng Chứng Sang Tên',
-                onPress: () => router.push(`/handover/${targetId}`),
-              },
-            ]
-          );
+          signedThisSessionRef.current = false;
+          router.replace(`/handover/${targetId}`);
         } else {
           Alert.alert(
             'Đã Ghi Nhận Chữ Ký OTP Của Bạn',

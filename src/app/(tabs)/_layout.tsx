@@ -94,7 +94,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="contracts"
         options={{
-          title: 'Hợp đồng bảo chứng',
+          title: 'Giao dịch',
           tabBarIcon: ({ focused }) => (
             <TabIconBubble
               name={focused ? 'file-document' : 'file-document-outline'}

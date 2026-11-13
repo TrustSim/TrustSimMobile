@@ -52,6 +52,7 @@ export default function RootLayout() {
           <Stack.Screen name="sims/verify" options={{ headerShown: false }} />
           <Stack.Screen name="sims/register" options={{ headerShown: false }} />
           <Stack.Screen name="contract/[tradeId]" options={{ headerShown: false }} />
+          <Stack.Screen name="trades/[tradeId]" options={{ headerShown: false }} />
           <Stack.Screen name="handover/[tradeId]" options={{ headerShown: false }} />
           <Stack.Screen name="dispute/[tradeId]" options={{ headerShown: false }} />
         </Stack>
