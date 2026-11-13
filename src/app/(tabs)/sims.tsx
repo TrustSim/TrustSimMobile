@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
   Modal,
   RefreshControl,
   ScrollView,
@@ -20,7 +21,7 @@ import { simService } from '../../services/simService';
 import { aiValuationService } from '../../services/aiValuationService';
 import type { SimOwnershipDto, SimValuationDto } from '../../types';
 
-type SimFilter = 'ALL' | 'VERIFIED' | 'PENDING' | 'NEEDS_OTP';
+const GALLERY_CARD_WIDTH = Dimensions.get('window').width - 56;
 
 function getSimStatusMeta(sim: SimOwnershipDto): {
   label: string;
@@ -71,7 +72,7 @@ export default function SimVerificationTabScreen() {
   const [ownerships, setOwnerships] = useState<SimOwnershipDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [filter, setFilter] = useState<SimFilter>('ALL');
+  const [activeIndex, setActiveIndex] = useState(0);
 
   // Valuation & Price Edit Modal States
   const [selectedSim, setSelectedSim] = useState<SimOwnershipDto | null>(null);
@@ -92,7 +93,9 @@ export default function SimVerificationTabScreen() {
     try {
       const ownRes = await simService.getMyOwnerships({ pageIndex: 1, pageSize: 50 });
       if (ownRes.success && ownRes.data?.items) {
-        setOwnerships(ownRes.data.items);
+        setOwnerships(ownRes.data.items.filter((sim) =>
+          sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE'
+        ));
       } else {
         setOwnerships([]);
       }
@@ -110,32 +113,6 @@ export default function SimVerificationTabScreen() {
     }, [loadData])
   );
 
-  const counts = useMemo(() => {
-    let verified = 0;
-    let pending = 0;
-    let needsOtp = 0;
-    ownerships.forEach((sim) => {
-      const isOwnVerified =
-        sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE';
-      if (isOwnVerified) verified += 1;
-      else if (sim.verificationStatus === 'PENDING_VERIFICATION') pending += 1;
-      else needsOtp += 1;
-    });
-    return { total: ownerships.length, verified, pending, needsOtp };
-  }, [ownerships]);
-
-  const filteredSims = useMemo(() => {
-    return ownerships.filter((sim) => {
-      const isOwnVerified =
-        sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE';
-      if (filter === 'VERIFIED') return isOwnVerified;
-      if (filter === 'PENDING') return sim.verificationStatus === 'PENDING_VERIFICATION';
-      if (filter === 'NEEDS_OTP')
-        return !isOwnVerified && sim.verificationStatus !== 'PENDING_VERIFICATION';
-      return true;
-    });
-  }, [ownerships, filter]);
-
   const handleRegisterNewSim = () => {
     if (!isEkycVerified) {
       Alert.alert(
@@ -149,32 +126,6 @@ export default function SimVerificationTabScreen() {
       return;
     }
     router.push('/sims/register');
-  };
-
-  const handleOpenOtpFlow = (sim?: SimOwnershipDto) => {
-    if (!isEkycVerified) {
-      Alert.alert(
-        'Yêu cầu xác thực CCCD trước',
-        'Vui lòng xác thực CCCD để hệ thống đối chiếu thông tin chủ thuê bao với nhà mạng.',
-        [
-          { text: 'Đóng', style: 'cancel' },
-          { text: 'Xác thực CCCD', onPress: () => router.push('/kyc') },
-        ]
-      );
-      return;
-    }
-    if (sim) {
-      router.push({
-        pathname: '/sims/verify',
-        params: {
-          simAssetId: sim.simNumberId || sim.id,
-          phoneNumber: sim.phoneNumber,
-          carrier: sim.carrierName || 'Viettel',
-        },
-      });
-    } else {
-      router.push('/sims/verify');
-    }
   };
 
   // Open AI Valuation Modal
@@ -296,6 +247,7 @@ export default function SimVerificationTabScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -307,46 +259,17 @@ export default function SimVerificationTabScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* ─── 1. UNIFIED TOP HEADER ─── */}
         <View style={styles.topHeader}>
-          <Text style={styles.pageTitle}>Kho SIM sở hữu</Text>
-
+          <Text style={styles.galleryIntro}>Vuốt để xem từng SIM</Text>
           <View style={styles.topActionsRow}>
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={() => handleOpenOtpFlow()}
-              activeOpacity={0.8}
-              accessibilityLabel="Đối soát OTP"
-            >
-              <MaterialCommunityIcons name="shield-key-outline" size={19} color={Colors.navy} />
-            </TouchableOpacity>
-
             <TouchableOpacity
               style={styles.iconCircleBtnPrimary}
               onPress={handleRegisterNewSim}
               activeOpacity={0.85}
-              accessibilityLabel="Khai báo SIM mới"
+              accessibilityLabel="Thêm SIM"
             >
               <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
             </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ─── 2. COMPACT STATS ROW (Image 4 Style) ─── */}
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>{counts.total}</Text>
-            <Text style={styles.statLabel}>Tổng SIM</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: '#059669' }]}>{counts.verified}</Text>
-            <Text style={styles.statLabel}>Chính chủ</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: '#4C5FD5' }]}>
-              {counts.pending + counts.needsOtp}
-            </Text>
-            <Text style={styles.statLabel}>Chờ xử lý</Text>
           </View>
         </View>
 
@@ -365,82 +288,50 @@ export default function SimVerificationTabScreen() {
               />
             </View>
             <Text style={styles.ekycCompactText} numberOfLines={1}>
-              Cần xác thực CCCD trước khi đối soát SIM
+              Xác thực CCCD để thêm SIM chính chủ
             </Text>
             <MaterialCommunityIcons name="chevron-right" size={18} color="#64748B" />
           </TouchableOpacity>
         )}
 
-        {/* ─── 3. PILL FILTER CHIPS ─── */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {(
-            [
-              { key: 'ALL', label: `Tất cả (${counts.total})` },
-              { key: 'NEEDS_OTP', label: `Cần OTP (${counts.needsOtp})` },
-              { key: 'PENDING', label: `Đang duyệt (${counts.pending})` },
-              { key: 'VERIFIED', label: `Chính chủ (${counts.verified})` },
-            ] as { key: SimFilter; label: string }[]
-          ).map((item) => {
-            const active = filter === item.key;
-            return (
-              <TouchableOpacity
-                key={item.key}
-                style={[styles.filterChip, active && styles.filterChipActive]}
-                onPress={() => setFilter(item.key)}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* ─── 4. SOFT-CLOUD LUXURY SIM CARDS ─── */}
+        {/* Gallery ngang như thẻ ngân hàng. */}
         {loading ? (
           <View style={styles.emptyCard}>
             <ActivityIndicator size="small" color={Colors.navy} />
             <Text style={styles.emptySub}>Đang tải danh sách SIM...</Text>
           </View>
-        ) : filteredSims.length === 0 ? (
+        ) : ownerships.length === 0 ? (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIconCircle}>
               <MaterialCommunityIcons name="sim-outline" size={24} color="#001743" />
             </View>
-            <Text style={styles.emptyTitle}>Chưa có SIM trong mục này</Text>
+            <Text style={styles.emptyTitle}>Chưa có SIM chính chủ</Text>
             <TouchableOpacity
               style={styles.emptyCtaPill}
               onPress={handleRegisterNewSim}
               activeOpacity={0.85}
             >
               <MaterialCommunityIcons name="plus" size={16} color="#FFFFFF" />
-              <Text style={styles.emptyCtaText}>Khai báo SIM mới</Text>
+              <Text style={styles.emptyCtaText}>Thêm SIM</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.simCardsStack}>
-            {filteredSims.map((sim) => {
+          <>
+          <ScrollView
+            horizontal
+            decelerationRate="fast"
+            snapToInterval={GALLERY_CARD_WIDTH + 12}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.simCardsStack}
+            onMomentumScrollEnd={(event) => setActiveIndex(Math.min(ownerships.length - 1, Math.round(event.nativeEvent.contentOffset.x / (GALLERY_CARD_WIDTH + 12))))}
+          >
+            {ownerships.map((sim) => {
               const statusMeta = getSimStatusMeta(sim);
 
               return (
                 <View key={sim.id} style={styles.simCardOuter}>
                   {/* Soft Cloud Inner Stage */}
-                  <TouchableOpacity
-                    style={styles.simStageInner}
-                    onPress={() => {
-                      if (!statusMeta.isVerified) {
-                        handleOpenOtpFlow(sim);
-                      } else {
-                        handleOpenAiValuation(sim);
-                      }
-                    }}
-                    activeOpacity={0.85}
-                  >
+                  <View style={styles.simStageInner}>
                     {/* Top Row: Carrier Pill + Status Pill */}
                     <View style={styles.simStageTopRow}>
                       <View style={styles.carrierPill}>
@@ -473,7 +364,7 @@ export default function SimVerificationTabScreen() {
                       </View>
                     </View>
 
-                    {/* Center Row: Phone Number + Chevron */}
+                    {/* Center Row: Phone Number */}
                     <View style={styles.simNumberRow}>
                       <View style={{ flex: 1 }}>
                         <Text
@@ -488,11 +379,8 @@ export default function SimVerificationTabScreen() {
                           <Text style={styles.simRhythmText}>{sim.formatRhythmName}</Text>
                         ) : null}
                       </View>
-                      <View style={styles.stageArrowCircle}>
-                        <MaterialCommunityIcons name="chevron-right" size={18} color="#001743" />
-                      </View>
                     </View>
-                  </TouchableOpacity>
+                  </View>
 
                   {/* Docked Bottom Bar: Valuation Price + Pill Actions */}
                   <View style={styles.simFooterRow}>
@@ -529,34 +417,18 @@ export default function SimVerificationTabScreen() {
                         <Text style={styles.pillBtnSoftText}>Giá</Text>
                       </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={
-                          statusMeta.isVerified ? styles.pillBtnVerified : styles.pillBtnPrimary
-                        }
-                        onPress={() => handleOpenOtpFlow(sim)}
-                        activeOpacity={0.85}
-                      >
-                        <MaterialCommunityIcons
-                          name={statusMeta.isVerified ? 'check-decagram' : 'shield-key-outline'}
-                          size={14}
-                          color={statusMeta.isVerified ? '#059669' : '#FFFFFF'}
-                        />
-                        <Text
-                          style={
-                            statusMeta.isVerified
-                              ? styles.pillBtnVerifiedText
-                              : styles.pillBtnPrimaryText
-                          }
-                        >
-                          {statusMeta.isVerified ? 'Chứng thư' : 'OTP'}
-                        </Text>
-                      </TouchableOpacity>
                     </View>
                   </View>
                 </View>
               );
             })}
-          </View>
+          </ScrollView>
+          {ownerships.length > 1 && (
+            <Text style={styles.galleryPagination}>
+              {String(activeIndex + 1).padStart(2, '0')} / {String(ownerships.length).padStart(2, '0')}
+            </Text>
+          )}
+          </>
         )}
       </ScrollView>
 
@@ -777,8 +649,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F6F7FB',
   },
+  cloudGlow: {
+    position: 'absolute',
+    top: 60,
+    right: -90,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: '#DFE5FF',
+    opacity: 0.8,
+  },
   scrollContent: {
-    paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 114,
   },
@@ -789,6 +670,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 18,
+    paddingHorizontal: 20,
+  },
+  galleryIntro: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#5B6477',
   },
   pageTitle: {
     fontSize: 22,
@@ -875,6 +762,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     marginBottom: 14,
+    marginHorizontal: 20,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.06)',
   },
@@ -922,11 +810,14 @@ const styles = StyleSheet.create({
 
   // 4. SIM Cards (Soft-Cloud Luxury)
   simCardsStack: {
-    gap: 14,
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
   },
   simCardOuter: {
+    width: GALLERY_CARD_WIDTH,
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
+    borderRadius: 18,
     padding: 12,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.05)',
@@ -936,9 +827,17 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 2,
   },
+  galleryPagination: {
+    alignSelf: 'center',
+    color: '#5B6477',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
   simStageInner: {
     backgroundColor: '#EEF1FA',
-    borderRadius: 20,
+    borderRadius: 14,
     padding: 14,
   },
   simStageTopRow: {
@@ -1085,6 +984,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.05)',
+    marginHorizontal: 20,
   },
   emptyIconCircle: {
     width: 48,

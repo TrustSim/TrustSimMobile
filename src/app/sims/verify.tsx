@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../../components/Header';
@@ -24,11 +24,13 @@ import { simService } from '../../services/simService';
 
 export default function SimVerifyScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ phoneNumber?: string }>();
   const { profile } = useAuth();
 
   // Flow step: 1 = Enter Phone Number, 2 = Enter SMS OTP
   const [step, setStep] = useState<1 | 2>(1);
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState(params.phoneNumber || '');
+  const [prefixes, setPrefixes] = useState<{ prefixValue: string; carrierName: string; isActive: boolean }[]>([]);
   const [otpCode, setOtpCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,19 +38,19 @@ export default function SimVerifyScreen() {
   // Telco Radar Modal state
   const [showRadar, setShowRadar] = useState(false);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
+  const [verifiedResult, setVerifiedResult] = useState<{ carrierName?: string; simVerificationId?: string } | null>(null);
+
+  useEffect(() => {
+    simService.getPhonePrefixes().then((res) => {
+      if (res.success && res.data) setPrefixes(res.data.filter((prefix) => prefix.isActive));
+    }).catch(() => {});
+  }, []);
 
   const getCarrierInfo = (phone: string) => {
     const clean = phone.replace(/[^0-9]/g, '');
-    if (clean.startsWith('090') || clean.startsWith('093') || clean.startsWith('089') || clean.startsWith('07')) {
-      return { name: 'MobiFone', color: Colors.blue };
-    }
-    if (clean.startsWith('098') || clean.startsWith('097') || clean.startsWith('086') || clean.startsWith('03')) {
-      return { name: 'Viettel Telecom', color: '#00843D' };
-    }
-    if (clean.startsWith('091') || clean.startsWith('094') || clean.startsWith('088') || clean.startsWith('08')) {
-      return { name: 'VNPT Vinaphone', color: '#0066B3' };
-    }
-    return { name: 'Nhà mạng Việt Nam', color: Colors.textSecondary };
+    const matched = [...prefixes].sort((a, b) => b.prefixValue.length - a.prefixValue.length)
+      .find((prefix) => clean.startsWith(prefix.prefixValue));
+    return { name: matched?.carrierName || 'Đang nhận diện nhà mạng', color: Colors.navy };
   };
 
   const carrier = getCarrierInfo(phoneNumber);
@@ -67,7 +69,7 @@ export default function SimVerifyScreen() {
     }
 
     const clean = phoneNumber.replace(/[^0-9]/g, '');
-    if (clean.length < 10) {
+    if (!/^0\d{9}$/.test(clean)) {
       setError('Vui lòng nhập số điện thoại hợp lệ (10 chữ số).');
       return;
     }
@@ -77,6 +79,7 @@ export default function SimVerifyScreen() {
     try {
       const res = await simService.sendSimOtp(clean);
       if (res.success) {
+        setPhoneNumber(clean);
         setStep(2);
       } else {
         setError(res.message || 'Không thể gửi mã OTP tới số này.');
@@ -110,6 +113,7 @@ export default function SimVerifyScreen() {
     try {
       const res = await simService.verifySimOtp(phoneNumber.replace(/[^0-9]/g, ''), otpCode);
       if (res.success) {
+        setVerifiedResult(res.data || null);
         setShowRadar(true);
       } else {
         setError(res.message || 'Mã xác thực không chính xác.');
@@ -129,12 +133,12 @@ export default function SimVerifyScreen() {
       description: 'Thông tin thuê bao nhà mạng đã khớp hoàn toàn với hồ sơ định danh CCCD của bạn.',
       details: [
         { label: 'Số thuê bao', value: phoneNumber },
-        { label: 'Nhà mạng', value: carrier.name },
-        { label: 'Chủ thuê bao CCCD', value: profile?.fullName || 'NGUYỄN VĂN A' },
+        { label: 'Nhà mạng', value: verifiedResult?.carrierName || carrier.name },
+        { label: 'Chủ thuê bao CCCD', value: profile?.fullName || '—' },
         { label: 'Số CCCD liên kết', value: profile?.identityNumber || '••••', masked: true },
-        { label: 'Trạng thái đối soát', value: 'Khớp chủ thuê bao 100%' },
+        { label: 'Trạng thái', value: 'SIM chính chủ đã xác thực' },
       ],
-      referenceId: 'SIM-AUDIT-' + Math.floor(100000 + Math.random() * 900000),
+      referenceId: verifiedResult?.simVerificationId || '',
       timestamp: new Date().toISOString(),
       nextSteps: [
         'SIM này đã được cấp quyền niêm yết đấu giá hoặc chuyển nhượng.',
@@ -148,9 +152,9 @@ export default function SimVerifyScreen() {
       <ReceiptScreen
         data={receiptData}
         onDone={() => {
-          router.replace('/(tabs)/account');
+          router.replace('/(tabs)/sims');
         }}
-        doneLabel="Xem Hồ Sơ Trust ID"
+        doneLabel="Xem kho SIM"
       />
     );
   }
@@ -158,7 +162,7 @@ export default function SimVerifyScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <Header
-        title={step === 1 ? 'Đối Soát SIM Chính Chủ' : 'Nhập Mã OTP SMS'}
+        title={step === 1 ? 'Thêm SIM' : 'Xác thực SIM'}
         showBack
         onBack={() => {
           if (step === 2) setStep(1);
@@ -187,10 +191,10 @@ export default function SimVerifyScreen() {
 
           {step === 1 && (
             <View style={styles.card}>
-              <Text style={styles.cardHeaderTitle}>BƯỚC 1: SỐ ĐIỆN THOẠI THUÊ BAO</Text>
-              <Text style={styles.title}>Đối Chiếu Danh Tính Nhà Mạng</Text>
+              <Text style={styles.cardHeaderTitle}>Bước 1 / 2</Text>
+              <Text style={styles.title}>Số điện thoại của SIM</Text>
               <Text style={styles.desc}>
-                Hệ thống TrustSim sẽ gửi mã OTP xác nhận quyền kiểm soát SIM, sau đó đối chiếu thông tin chủ thuê bao với dữ liệu CCCD của bạn.
+                Nhà mạng được nhận diện theo đầu số. Mã OTP sẽ được gửi đến SIM này để xác thực chính chủ.
               </Text>
 
               {error && (
@@ -200,7 +204,7 @@ export default function SimVerifyScreen() {
                 </View>
               )}
 
-              <Text style={styles.inputLabel}>SỐ ĐIỆN THOẠI CẦN XÁC THỰC</Text>
+              <Text style={styles.inputLabel}>Số điện thoại</Text>
               <View style={styles.inputBox}>
                 <MaterialCommunityIcons name="cellphone" size={20} color={Colors.navy} />
                 <TextInput
@@ -210,7 +214,7 @@ export default function SimVerifyScreen() {
                   placeholder="Ví dụ: 0988123456"
                   placeholderTextColor={Colors.textMuted}
                   keyboardType="phone-pad"
-                  maxLength={11}
+                  maxLength={10}
                 />
               </View>
 
@@ -221,18 +225,6 @@ export default function SimVerifyScreen() {
                 </View>
               )}
 
-              {/* Requirement Checklist */}
-              <View style={styles.checklist}>
-                <View style={styles.checkRow}>
-                  <MaterialCommunityIcons name="check-circle-outline" size={16} color={Colors.blue} />
-                  <Text style={styles.checkText}>SIM đang hoạt động 2 chiều, nhận được SMS OTP.</Text>
-                </View>
-                <View style={styles.checkRow}>
-                  <MaterialCommunityIcons name="check-circle-outline" size={16} color={Colors.blue} />
-                  <Text style={styles.checkText}>Họ tên đăng ký tại nhà mạng phải trùng khớp với CCCD.</Text>
-                </View>
-              </View>
-
               <TouchableOpacity
                 style={[styles.submitBtn, (loading || phoneNumber.length < 10) && styles.submitBtnDisabled]}
                 onPress={handleSendOtp}
@@ -242,15 +234,15 @@ export default function SimVerifyScreen() {
                 accessibilityLabel="Gửi mã xác thực OTP"
               >
                 <MaterialCommunityIcons name="send-outline" size={18} color="#fff" />
-                <Text style={styles.submitBtnText}>{loading ? 'Đang gửi...' : 'Gửi Mã OTP Xác Thực'}</Text>
+                <Text style={styles.submitBtnText}>{loading ? 'Đang gửi...' : 'Tiếp tục · Gửi OTP'}</Text>
               </TouchableOpacity>
             </View>
           )}
 
           {step === 2 && (
             <View style={styles.card}>
-              <Text style={styles.cardHeaderTitle}>BƯỚC 2: NHẬP MÃ OTP SMS</Text>
-              <Text style={styles.title}>Xác Nhận Quyền Sở Hữu</Text>
+              <Text style={styles.cardHeaderTitle}>Bước 2 / 2</Text>
+              <Text style={styles.title}>Xác thực SIM</Text>
               <Text style={styles.desc}>
                 Nhập mã 6 chữ số vừa được gửi tới thuê bao{' '}
                 <Text style={{ fontWeight: '800', color: Colors.navy }}>{phoneNumber}</Text>
@@ -263,7 +255,7 @@ export default function SimVerifyScreen() {
                 </View>
               )}
 
-              <Text style={styles.inputLabel}>MÃ XÁC THỰC (6 CHỮ SỐ)</Text>
+              <Text style={styles.inputLabel}>Mã OTP 6 chữ số</Text>
               <View style={styles.inputBox}>
                 <MaterialCommunityIcons name="shield-key-outline" size={20} color={Colors.navy} />
                 <TextInput
@@ -283,15 +275,16 @@ export default function SimVerifyScreen() {
                 disabled={loading || otpCode.length < 6}
                 activeOpacity={0.85}
                 accessibilityRole="button"
-                accessibilityLabel="Đối soát danh tính ngay"
+                accessibilityLabel="Xác thực và thêm SIM"
               >
                 <MaterialCommunityIcons name="shield-check" size={18} color="#fff" />
-                <Text style={styles.submitBtnText}>{loading ? 'Đang đối soát...' : 'Đối Soát & Xác Thực'}</Text>
+                <Text style={styles.submitBtnText}>{loading ? 'Đang xác thực...' : 'Xác thực & thêm SIM'}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.resendBtn}
-                onPress={() => Alert.alert('Đã gửi lại OTP', 'Mã xác thực mới đã được gửi tới số điện thoại.')}
+                onPress={handleSendOtp}
+                disabled={loading}
                 activeOpacity={0.7}
               >
                 <Text style={styles.resendBtnText}>Chưa nhận được mã? Gửi lại OTP</Text>

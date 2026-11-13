@@ -75,7 +75,9 @@ export default function HomeScreen() {
       }
 
       if (simsRes.status === 'fulfilled' && simsRes.value.success && simsRes.value.data?.items) {
-        setMyOwnerships(simsRes.value.data.items);
+        setMyOwnerships(simsRes.value.data.items.filter((sim) =>
+          sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE'
+        ));
       } else {
         setMyOwnerships([]);
       }
@@ -114,21 +116,6 @@ export default function HomeScreen() {
   const availableBal = wallet?.availableBalance ?? 0;
   const depositBal = wallet?.lockedBalance ?? 0;
   const escrowBal = wallet?.escrowBalance ?? escrowBalance ?? 0;
-
-  const handleSimVerification = () => {
-    if (!isVerified) {
-      Alert.alert(
-        'Cần xác thực CCCD trước',
-        'Để đối soát SIM chính chủ với nhà mạng, bạn cần hoàn tất xác thực căn cước công dân trước.',
-        [
-          { text: 'Đóng', style: 'cancel' },
-          { text: 'Xác thực CCCD', onPress: () => router.push('/kyc') },
-        ]
-      );
-      return;
-    }
-    router.push('/sims/verify');
-  };
 
   const handleRegisterSim = () => {
     if (!isVerified) {
@@ -181,13 +168,6 @@ export default function HomeScreen() {
       onPress: () => router.push('/transactions'),
     },
     {
-      key: 'verify-sim',
-      label: 'Đối soát',
-      icon: 'cellphone-check' as const,
-      accent: false,
-      onPress: handleSimVerification,
-    },
-    {
       key: 'register-sim',
       label: 'Thêm SIM',
       icon: 'plus' as const,
@@ -229,16 +209,12 @@ export default function HomeScreen() {
       >
         {/* ─── 1. UNIFIED TOP HEADER ─── */}
         <View style={styles.topHeader}>
-          <View style={styles.brandRow}>
-            <View style={styles.brandEmblem}>
-              <Image
-                source={require('../../../assets/images/logo/S-White-Logo.png')}
-                style={styles.brandLogoImg}
-                resizeMode="contain"
-              />
-            </View>
-            <Text style={styles.brandWordmark}>TrustSim</Text>
-          </View>
+          <Image
+            source={require('../../../assets/images/logo/Asset 14.png')}
+            style={styles.brandLogoImg}
+            resizeMode="contain"
+            accessibilityLabel="TrustSim"
+          />
 
           <View style={styles.topActions}>
             <TouchableOpacity
@@ -347,7 +323,7 @@ export default function HomeScreen() {
 
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Thao tác nhanh</Text></View>
         <View style={styles.quickGrid}>
-          {quickActions.filter(item => ['register-sim', 'handover', 'verify-sim', 'sim-vault'].includes(item.key)).map(item => (
+          {quickActions.filter(item => ['register-sim', 'handover', 'sim-vault', 'kyc'].includes(item.key)).map(item => (
             <TouchableOpacity key={item.key} style={styles.quickTile} onPress={item.onPress} activeOpacity={0.78} accessibilityRole="button" accessibilityLabel={item.label}>
               <View style={styles.quickIconCircle}><MaterialCommunityIcons name={item.icon} size={21} color={Colors.navy} /></View>
               <Text style={styles.quickTileLabel} numberOfLines={1}>{item.label}</Text>
@@ -357,14 +333,7 @@ export default function HomeScreen() {
 
         {/* ─── 3. OWNED SIM SHOWCASE CARDS (SIM SỞ HỮU) ─── */}
         <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleGroup}>
-            <Text style={styles.sectionTitle}>SIM sở hữu</Text>
-            {myOwnerships.length > 0 && (
-              <View style={styles.countBadge}>
-                <Text style={styles.countBadgeText}>{myOwnerships.length}</Text>
-              </View>
-            )}
-          </View>
+          <Text style={styles.sectionTitle}>SIM sở hữu</Text>
           <TouchableOpacity
             style={styles.sectionPillLink}
             onPress={() => router.push('/(tabs)/sims')}
@@ -388,7 +357,7 @@ export default function HomeScreen() {
               activeOpacity={0.88}
             >
               <MaterialCommunityIcons name="plus" size={16} color="#FFFFFF" />
-              <Text style={styles.emptyActionPillText}>Khai báo SIM</Text>
+              <Text style={styles.emptyActionPillText}>Thêm SIM</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -625,28 +594,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 18,
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  brandEmblem: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: Colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   brandLogoImg: {
-    width: 20,
-    height: 20,
-  },
-  brandWordmark: {
-    fontSize: 21,
-    fontWeight: '800',
-    color: Colors.navy,
-    letterSpacing: -0.6,
+    width: 130,
+    height: 40,
   },
   topActions: {
     flexDirection: 'row',

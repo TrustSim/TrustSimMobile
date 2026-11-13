@@ -9,6 +9,10 @@ import {
 } from '../types';
 
 export const simService = {
+  async getPhonePrefixes(): Promise<ApiResponse<{ id: string; prefixValue: string; carrierName: string; isActive: boolean }[]>> {
+    const res = await apiClient.get<ApiResponse<{ id: string; prefixValue: string; carrierName: string; isActive: boolean }[]>>('/phone-prefixes');
+    return res.data;
+  },
   // Phase 1: Send SMS OTP to phone number (Proof of Possession)
   async sendSimOtp(phoneNumber: string): Promise<ApiResponse<any>> {
     const res = await apiClient.post<ApiResponse<any>>('/sims/ownership-verification/send-otp', {
