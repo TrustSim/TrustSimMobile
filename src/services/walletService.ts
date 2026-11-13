@@ -75,9 +75,9 @@ export const walletService = {
   },
 
   // Request bank withdrawal with Idempotency Key
-  async withdraw(data: WithdrawRequestDto): Promise<ApiResponse<any>> {
+  async withdraw(data: WithdrawRequestDto): Promise<ApiResponse<WalletTransactionDto>> {
     const idempotencyKey = data.idempotencyKey || `WTH_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    const res = await apiClient.post<ApiResponse<any>>('/wallets/withdraw', data, {
+    const res = await apiClient.post<ApiResponse<WalletTransactionDto>>('/wallets/withdraw', data, {
       headers: {
         'Idempotency-Key': idempotencyKey,
       },

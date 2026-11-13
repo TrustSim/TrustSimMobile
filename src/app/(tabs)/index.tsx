@@ -1,4 +1,6 @@
-import React, { useCallback, useState } from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   Dimensions,
@@ -10,18 +12,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BorderRadius, Colors } from '../../constants/theme';
 import {
   ContractTimeline,
   isTradeAwaitingSignature,
 } from '../../components/trust/ContractTimeline';
+import { BorderRadius, Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { contractService } from '../../services/contractService';
-import { simService } from '../../services/simService';
 import { notificationService } from '../../services/notificationService';
+import { simService } from '../../services/simService';
 import type { SimOwnershipDto, TradeTransactionDto } from '../../types';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -160,13 +160,7 @@ export default function HomeScreen() {
       accent: false,
       onPress: () => router.push('/withdraw'),
     },
-    {
-      key: 'transactions',
-      label: 'Sao kê',
-      icon: 'receipt-text-outline' as const,
-      accent: false,
-      onPress: () => router.push('/transactions'),
-    },
+
     {
       key: 'register-sim',
       label: 'Thêm SIM',
@@ -241,17 +235,7 @@ export default function HomeScreen() {
         {/* ─── 2. HERO BALANCE CARD ─── */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopSection}>
-            <View style={styles.heroLabelRow}>
-              <Text style={styles.heroLabel}>Số dư khả dụng</Text>
-              <TouchableOpacity
-                style={styles.historyChip}
-                onPress={() => router.push('/transactions')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.historyChipText}>Sao kê</Text>
-                <MaterialCommunityIcons name="chevron-right" size={14} color="#CBD5E1" />
-              </TouchableOpacity>
-            </View>
+
 
             <Text
               style={styles.heroBalanceText}

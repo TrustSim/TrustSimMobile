@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   StyleSheet,
   Text,
@@ -12,7 +11,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { Button } from './Button';
 import { Card } from './Card';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
-import { apiClient } from '../services/apiClient';
 import { vietQrService } from '../services/vietQrService';
 import { walletService } from '../services/walletService';
 import { DepositResponseDto } from '../types';
@@ -21,16 +19,20 @@ interface VietQrPaymentViewProps {
   depositData: DepositResponseDto;
   onSuccess: () => void;
   onClose: () => void;
+  onRetry: () => void;
 }
 
 export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
   depositData,
   onSuccess,
   onClose,
+  onRetry,
 }) => {
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(30 * 60);
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(() =>
+    Math.max(0, Math.floor((new Date(depositData.expiredAt).getTime() - Date.now()) / 1000))
+  );
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
-  const [isPolling, setIsPolling] = useState<boolean>(true);
+  const [isPolling, setIsPolling] = useState<boolean>(() => new Date(depositData.expiredAt).getTime() > Date.now());
   const [isSavingQr, setIsSavingQr] = useState<boolean>(false);
 
   // Initialize countdown
@@ -38,7 +40,8 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
     const expiredTime = new Date(depositData.expiredAt).getTime();
     const now = Date.now();
     const initialSeconds = Math.max(0, Math.floor((expiredTime - now) / 1000));
-    setSecondsRemaining(initialSeconds > 0 ? initialSeconds : 30 * 60);
+    setSecondsRemaining(initialSeconds);
+    setIsPolling(initialSeconds > 0);
 
     const timer = setInterval(() => {
       setSecondsRemaining((prev) => {
@@ -74,39 +77,6 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
 
     return () => clearInterval(pollInterval);
   }, [depositData.transactionId, isPolling, isCompleted]);
-
-  const [isSimulating, setIsSimulating] = useState(false);
-  const handleSimulatePayment = async () => {
-    setIsSimulating(true);
-    try {
-      await apiClient.post(
-        '/wallets/sepay-webhook',
-        {
-          id: Math.floor(Math.random() * 90000000),
-          gateway: 'VietinBank',
-          transactionDate: new Date().toISOString(),
-          accountNumber: '103868686868',
-          code: depositData.transactionCode,
-          content: `TrustSim ${depositData.transactionCode}`,
-          transferType: 'in',
-          transferAmount: depositData.amount,
-          accumulated: 1050000000,
-          referenceCode: 'REF-' + Math.floor(Math.random() * 900000),
-        },
-        {
-          headers: {
-            Authorization: 'Apikey AQGX357TXGZJGR59L3R0A6CNFUKILN4DGCYV2FBHBOXQPVQQEDWTYXMHTK1T4DJC',
-          },
-        }
-      );
-      setIsCompleted(true);
-      setIsPolling(false);
-    } catch {
-      Alert.alert('Lỗi', 'Không thể gửi webhook mô phỏng thanh toán.');
-    } finally {
-      setIsSimulating(false);
-    }
-  };
 
   const formatTimer = (totalSeconds: number) => {
     const minutes = Math.floor(totalSeconds / 60);
@@ -178,14 +148,17 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
             { color: secondsRemaining < 300 ? Colors.danger : Colors.warning },
           ]}
         >
-          Thời gian giữ mã: {formatTimer(secondsRemaining)}
+          {secondsRemaining > 0 ? `Mã QR còn hiệu lực: ${formatTimer(secondsRemaining)}` : 'Mã QR đã hết hạn'}
         </Text>
       </View>
 
       <Text style={styles.subTimerHint}>
-        Hệ thống sẽ tự động cập nhật số dư ngay khi bạn chuyển khoản thành công
+        {secondsRemaining > 0
+          ? 'Chỉ chuyển đúng số tiền và nội dung bên dưới. Số dư cập nhật khi ngân hàng xác nhận.'
+          : 'Vui lòng tạo yêu cầu nạp mới trước khi chuyển khoản.'}
       </Text>
 
+      {secondsRemaining > 0 ? <>
       {/* VietQR Image Card */}
       <Card style={styles.qrCard}>
         <Image
@@ -207,29 +180,12 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
 
       {/* Transfer Information */}
       <Card style={styles.detailsCard}>
-        <Text style={styles.sectionHeader}>THÔNG TIN CHUYỂN KHOẢN</Text>
+        <Text style={styles.sectionHeader}>Thông tin chuyển khoản</Text>
 
         <View style={styles.copyRow}>
-          <View>
-            <Text style={styles.detailLabel}>Số tài khoản</Text>
-            <Text style={styles.detailValueBold}>070131881841</Text>
-            <Text style={styles.detailSub}>Sacombank (STB) - CONG TY TNHH TRUSTSIM</Text>
-          </View>
-          <TouchableOpacity
-            style={styles.copyBtn}
-            onPress={() => vietQrService.copyToClipboard('070131881841', 'Số tài khoản')}
-          >
-            <Ionicons name="copy-outline" size={16} color={Colors.primary} />
-            <Text style={styles.copyBtnText}>Sao chép</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.divider} />
-
-        <View style={styles.copyRow}>
-          <View>
+          <View style={styles.copyValueCol}>
             <Text style={styles.detailLabel}>Số tiền nạp</Text>
-            <Text style={[styles.detailValueBold, { color: Colors.primary }]}>
+            <Text style={[styles.detailValueBold, { color: Colors.navy }]}>
               {formatVnd(depositData.amount)}
             </Text>
           </View>
@@ -245,9 +201,9 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
         <View style={styles.divider} />
 
         <View style={styles.copyRow}>
-          <View>
+          <View style={styles.copyValueCol}>
             <Text style={styles.detailLabel}>Nội dung chuyển khoản (Bắt buộc)</Text>
-            <Text style={[styles.detailValueBold, { color: Colors.danger }]}>
+            <Text style={[styles.detailValueBold, { color: Colors.navy }]}>
               {depositData.transferContent}
             </Text>
           </View>
@@ -264,19 +220,15 @@ export const VietQrPaymentView: React.FC<VietQrPaymentViewProps> = ({
       </Card>
 
       {/* Live Polling Indicator */}
-      <View style={styles.pollingIndicator}>
-        <ActivityIndicator size="small" color={Colors.primary} />
-        <Text style={styles.pollingText}>Đang chờ hệ thống ngân hàng xác nhận giao dịch...</Text>
-      </View>
-
-      {/* Dev Simulation Helper for Testing without Real Bank Transfer */}
-      <Button
-        title="⚡ Mô Phỏng Đã Chuyển Khoản (Test Dev)"
-        variant="outline"
-        loading={isSimulating}
-        onPress={handleSimulatePayment}
-        style={{ marginVertical: Spacing.xs, borderColor: Colors.accent }}
-      />
+      {secondsRemaining > 0 && (
+        <View style={styles.pollingIndicator}>
+          <ActivityIndicator size="small" color={Colors.navy} />
+          <Text style={styles.pollingText}>Đang chờ ngân hàng xác nhận giao dịch...</Text>
+        </View>
+      )}
+      </> : (
+        <Button title="Tạo yêu cầu nạp mới" variant="primary" onPress={onRetry} style={styles.actionBtn} />
+      )}
 
       <Button
         title="Đóng / Hoàn thành sau"
@@ -327,10 +279,9 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
   },
   sectionHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.navy,
     marginBottom: Spacing.md,
   },
   copyRow: {
@@ -338,7 +289,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: Spacing.xs,
+    gap: 8,
   },
+  copyValueCol: { flex: 1 },
   detailLabel: {
     fontSize: 12,
     color: Colors.textSecondary,
@@ -348,6 +301,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.text,
     marginVertical: 2,
+    flexShrink: 1,
   },
   detailSub: {
     fontSize: 11,
@@ -356,7 +310,7 @@ const styles = StyleSheet.create({
   copyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(30, 58, 138, 0.08)',
+    backgroundColor: '#EEF1FF',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs + 2,
     borderRadius: BorderRadius.sm,
@@ -382,7 +336,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textSecondary,
     marginLeft: Spacing.sm,
-    fontStyle: 'italic',
   },
   closeBtn: {
     marginTop: Spacing.xs,

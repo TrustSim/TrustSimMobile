@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -13,11 +14,10 @@ import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../components/Header';
-import { MoneyField } from '../components/trust/MoneyField';
 import { ReceiptScreen } from '../components/trust/ReceiptScreen';
 import type { ReceiptData } from '../components/trust/ReceiptScreen';
 import { VietQrPaymentView } from '../components/VietQrPaymentView';
-import { BorderRadius, Colors, Shadows, Spacing } from '../constants/theme';
+import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { extractErrorMessage } from '../services/apiClient';
 import { walletService } from '../services/walletService';
@@ -27,8 +27,9 @@ export default function DepositScreen() {
   const router = useRouter();
   const { wallet, refreshWallet } = useAuth();
 
-  const [amount, setAmount] = useState<string>('500000');
-  const [note, setNote] = useState<string>('Nạp tiền vào ví TrustSim');
+  const [amount, setAmount] = useState<string>('');
+  const requestKey = useRef<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,21 +40,38 @@ export default function DepositScreen() {
   const quickAmounts = [100000, 200000, 500000, 1000000, 2000000, 5000000];
 
   const availableBal = wallet?.availableBalance ?? 0;
-  const lockedBal = wallet?.lockedBalance ?? 0;
+  const walletLocked = wallet?.walletStatus === 'LOCKED';
+
+  const changeAmount = (value: string) => {
+    setAmount(value.replace(/[^0-9]/g, ''));
+    requestKey.current = null;
+    setError(null);
+  };
+  const revealInput = (target: number) => {
+    setTimeout(() => scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(target, 32, true), 300);
+  };
 
   const handleCreateVietQr = async () => {
     const numAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10);
-    if (isNaN(numAmount) || numAmount < 10000) {
-      setError('Số tiền nạp tối thiểu là 10.000 ₫.');
+    if (loading) return;
+    if (!Number.isSafeInteger(numAmount) || numAmount < 10000 || numAmount > 500000000) {
+      setError('Nhập số tiền từ 10.000 ₫ đến 500.000.000 ₫.');
       return;
     }
 
+    if (walletLocked) {
+      setError('Ví đang bị khóa, không thể tạo yêu cầu nạp tiền.');
+      return;
+    }
+
+    Keyboard.dismiss();
     setError(null);
     setLoading(true);
     try {
+      requestKey.current ??= `DEP_${Date.now()}_${Math.random().toString(36).slice(2)}`;
       const res = await walletService.deposit({
         amount: numAmount,
-        note: note.trim() || undefined,
+        idempotencyKey: requestKey.current,
       });
 
       if (res.success && res.data) {
@@ -78,7 +96,7 @@ export default function DepositScreen() {
       description: 'Số dư khả dụng trong ví của bạn đã được cập nhật thành công.',
       details: [
         { label: 'Phương thức', value: 'VietQR Napas 24/7' },
-        { label: 'Nội dung', value: depositResult?.transferContent || note },
+        { label: 'Nội dung', value: depositResult?.transferContent || '—' },
         { label: 'Trạng thái', value: 'Đã hạch toán' },
       ],
       referenceId: depositResult?.transactionCode,
@@ -104,9 +122,11 @@ export default function DepositScreen() {
   }
 
   const numAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10) || 0;
+  const amountValid = numAmount >= 10000 && numAmount <= 500000000 && !walletLocked;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <Header
         title={depositResult ? 'Thanh Toán VietQR' : 'Nạp Tiền Vào Ví'}
         showBack
@@ -124,14 +144,18 @@ export default function DepositScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           {depositResult ? (
             /* Live VietQR Payment Screen */
             <VietQrPaymentView
               depositData={depositResult}
               onSuccess={handlePaymentSuccess}
+              onRetry={() => { requestKey.current = null; setDepositResult(null); }}
               onClose={async () => {
                 await refreshWallet();
                 router.back();
@@ -140,48 +164,45 @@ export default function DepositScreen() {
           ) : (
             /* Deposit Form */
             <View>
-              {/* Separate Balances */}
-              <MoneyField
-                rows={[
-                  { label: 'Số dư khả dụng hiện tại', amount: availableBal, color: Colors.navy },
-                  { label: 'Đang giữ cọc đấu giá', amount: lockedBal, color: Colors.warning, note: 'Tạm khóa an toàn' },
-                ]}
-                style={{ marginBottom: Spacing.lg }}
-              />
+              <View style={styles.balancePanel}>
+                <Text style={styles.balanceCaption}>Số dư khả dụng</Text>
+                <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>{availableBal.toLocaleString('vi-VN')} ₫</Text>
+                <Text style={styles.balanceHint}>{walletLocked ? 'Ví đang bị khóa, không thể tạo yêu cầu nạp.' : 'Tiền được cộng sau khi ngân hàng xác nhận chuyển khoản.'}</Text>
+              </View>
 
               {/* Payment Method Selector */}
               <View style={styles.methodCard}>
                 <View style={styles.methodHeader}>
                   <View style={styles.methodIconBox}>
-                    <MaterialCommunityIcons name="qrcode-scan" size={24} color={Colors.blue} />
+                    <MaterialCommunityIcons name="qrcode-scan" size={24} color={Colors.navy} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <View style={styles.methodTitleRow}>
-                      <Text style={styles.methodTitle}>Chuyển khoản VietQR 24/7</Text>
-                      <View style={styles.badgeAuto}>
-                        <Text style={styles.badgeAutoText}>Khớp lệnh tự động</Text>
-                      </View>
+                      <Text style={styles.methodTitle}>Chuyển khoản VietQR</Text>
                     </View>
-                    <Text style={styles.methodDesc}>Quét mã QR từ mọi ứng dụng ngân hàng và ví điện tử</Text>
+                    <Text style={styles.methodDesc}>Tạo mã QR với đúng số tiền và nội dung chuyển khoản.</Text>
                   </View>
                 </View>
               </View>
 
               {/* Amount Input */}
               <View style={styles.inputCard}>
-                <Text style={styles.inputLabel}>SỐ TIỀN CẦN NẠP (₫)</Text>
+                <Text style={styles.inputLabel}>Số tiền nạp</Text>
 
                 <View style={styles.amountInputRow}>
                   <TextInput
                     style={styles.amountInput}
                     value={numAmount > 0 ? numAmount.toLocaleString('vi-VN') : ''}
-                    onChangeText={(val) => setAmount(val.replace(/[^0-9]/g, ''))}
+                    onChangeText={changeAmount}
+                    onFocus={(event) => revealInput(event.nativeEvent.target)}
                     placeholder="0"
                     placeholderTextColor={Colors.textMuted}
                     keyboardType="number-pad"
+                    maxLength={15}
                   />
                   <Text style={styles.inputCurrency}>₫</Text>
                 </View>
+                <Text style={styles.amountHint}>Từ 10.000 ₫ đến 500.000.000 ₫ mỗi lần.</Text>
 
                 {error ? (
                   <View style={styles.errorBox}>
@@ -199,7 +220,7 @@ export default function DepositScreen() {
                       <TouchableOpacity
                         key={q}
                         style={[styles.quickBtn, isSelected && styles.quickBtnSelected]}
-                        onPress={() => setAmount(q.toString())}
+                        onPress={() => changeAmount(q.toString())}
                         activeOpacity={0.8}
                       >
                         <Text style={[styles.quickBtnText, isSelected && styles.quickBtnTextSelected]}>
@@ -215,15 +236,15 @@ export default function DepositScreen() {
               <View style={styles.securityBox}>
                 <MaterialCommunityIcons name="shield-check-outline" size={18} color={Colors.blue} />
                 <Text style={styles.securityText}>
-                  Miễn phí giao dịch. Tiền vào tài khoản ví trong 10–30 giây sau khi quét mã thành công.
+                  Chỉ chuyển đúng số tiền và nội dung trên mã QR. Yêu cầu nạp sẽ hết hạn theo thời gian hiển thị ở bước tiếp theo.
                 </Text>
               </View>
 
               {/* Action Button */}
               <TouchableOpacity
-                style={[styles.submitBtn, (loading || numAmount < 10000) && styles.submitBtnDisabled]}
+                style={[styles.submitBtn, (loading || !amountValid) && styles.submitBtnDisabled]}
                 onPress={handleCreateVietQr}
-                disabled={loading || numAmount < 10000}
+                disabled={loading || !amountValid}
                 activeOpacity={0.85}
                 accessibilityRole="button"
                 accessibilityLabel="Tạo mã VietQR nạp tiền"
@@ -232,7 +253,7 @@ export default function DepositScreen() {
                 <Text style={styles.submitBtnText}>
                   {loading
                     ? 'Đang tạo mã...'
-                    : `Tạo mã QR nạp ${numAmount > 0 ? numAmount.toLocaleString('vi-VN') + ' ₫' : ''}`}
+                    : `Tạo QR nạp ${numAmount > 0 ? numAmount.toLocaleString('vi-VN') + ' ₫' : 'tiền'}`}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -246,23 +267,39 @@ export default function DepositScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#F7F8FD',
+  },
+  cloudGlow: {
+    position: 'absolute', top: 60, right: -90, width: 280, height: 280,
+    borderRadius: 140, backgroundColor: '#DFE5FF', opacity: 0.78,
   },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: 120,
+    flexGrow: 1,
   },
+  balancePanel: {
+    backgroundColor: Colors.navy,
+    borderRadius: 18,
+    padding: 20,
+    marginBottom: 16,
+  },
+  balanceCaption: { color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600' },
+  balanceValue: {
+    color: '#FFFFFF', fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'],
+    marginTop: 6,
+  },
+  balanceHint: { color: 'rgba(255,255,255,0.68)', fontSize: 12, lineHeight: 18, marginTop: 10 },
   methodCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1.5,
-    borderColor: Colors.blue,
+    backgroundColor: 'rgba(255,255,255,0.82)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.line,
     padding: Spacing.md,
     marginBottom: Spacing.lg,
-    ...Shadows.card,
   },
   methodHeader: {
     flexDirection: 'row',
@@ -273,7 +310,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: 'rgba(22, 102, 197, 0.08)',
+    backgroundColor: '#EEF1FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -307,26 +344,24 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   inputCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.lg,
     marginBottom: Spacing.lg,
-    ...Shadows.card,
   },
   inputLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.ink,
     marginBottom: Spacing.xs,
   },
   amountInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 2,
-    borderBottomColor: Colors.blue,
+    borderBottomColor: Colors.indigo,
     paddingBottom: Spacing.xs,
     marginBottom: Spacing.md,
   },
@@ -343,6 +378,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.textSecondary,
   },
+  amountHint: { fontSize: 12, color: Colors.textSecondary, marginBottom: 14 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -380,8 +416,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   quickBtnSelected: {
-    borderColor: Colors.blue,
-    backgroundColor: 'rgba(22, 102, 197, 0.08)',
+    borderColor: Colors.indigo,
+    backgroundColor: '#EEF1FF',
   },
   quickBtnText: {
     fontSize: 13,
@@ -390,7 +426,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   quickBtnTextSelected: {
-    color: Colors.blue,
+    color: Colors.navy,
   },
   securityBox: {
     flexDirection: 'row',
@@ -409,8 +445,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: Colors.blue,
-    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.navy,
+    borderRadius: 14,
     minHeight: 52,
   },
   submitBtnDisabled: {

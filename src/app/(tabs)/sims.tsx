@@ -1,4 +1,6 @@
-import React, { useCallback, useState } from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,13 +14,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
-import { simService } from '../../services/simService';
 import { aiValuationService } from '../../services/aiValuationService';
+import { simService } from '../../services/simService';
 import type { SimOwnershipDto, SimValuationDto } from '../../types';
 
 const GALLERY_CARD_WIDTH = Dimensions.get('window').width - 56;
@@ -260,7 +260,6 @@ export default function SimVerificationTabScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topHeader}>
-          <Text style={styles.galleryIntro}>Vuốt để xem từng SIM</Text>
           <View style={styles.topActionsRow}>
             <TouchableOpacity
               style={styles.iconCircleBtnPrimary}
@@ -317,117 +316,117 @@ export default function SimVerificationTabScreen() {
           </View>
         ) : (
           <>
-          <ScrollView
-            horizontal
-            decelerationRate="fast"
-            snapToInterval={GALLERY_CARD_WIDTH + 12}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.simCardsStack}
-            onMomentumScrollEnd={(event) => setActiveIndex(Math.min(ownerships.length - 1, Math.round(event.nativeEvent.contentOffset.x / (GALLERY_CARD_WIDTH + 12))))}
-          >
-            {ownerships.map((sim) => {
-              const statusMeta = getSimStatusMeta(sim);
+            <ScrollView
+              horizontal
+              decelerationRate="fast"
+              snapToInterval={GALLERY_CARD_WIDTH + 12}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.simCardsStack}
+              onMomentumScrollEnd={(event) => setActiveIndex(Math.min(ownerships.length - 1, Math.round(event.nativeEvent.contentOffset.x / (GALLERY_CARD_WIDTH + 12))))}
+            >
+              {ownerships.map((sim) => {
+                const statusMeta = getSimStatusMeta(sim);
 
-              return (
-                <View key={sim.id} style={styles.simCardOuter}>
-                  {/* Soft Cloud Inner Stage */}
-                  <View style={styles.simStageInner}>
-                    {/* Top Row: Carrier Pill + Status Pill */}
-                    <View style={styles.simStageTopRow}>
-                      <View style={styles.carrierPill}>
-                        <MaterialCommunityIcons name="sim" size={13} color="#001743" />
-                        <Text style={styles.carrierPillText}>
-                          {sim.carrierName || 'Nhà mạng VN'}
-                        </Text>
-                      </View>
+                return (
+                  <View key={sim.id} style={styles.simCardOuter}>
+                    {/* Soft Cloud Inner Stage */}
+                    <View style={styles.simStageInner}>
+                      {/* Top Row: Carrier Pill + Status Pill */}
+                      <View style={styles.simStageTopRow}>
+                        <View style={styles.carrierPill}>
+                          <MaterialCommunityIcons name="sim" size={13} color="#001743" />
+                          <Text style={styles.carrierPillText}>
+                            {sim.carrierName || 'Nhà mạng VN'}
+                          </Text>
+                        </View>
 
-                      <View
-                        style={[
-                          styles.statusPill,
-                          { backgroundColor: statusMeta.bgColor },
-                        ]}
-                      >
                         <View
                           style={[
-                            styles.statusDot,
-                            { backgroundColor: statusMeta.dotColor },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            { color: statusMeta.textColor },
+                            styles.statusPill,
+                            { backgroundColor: statusMeta.bgColor },
                           ]}
                         >
-                          {statusMeta.label}
-                        </Text>
+                          <View
+                            style={[
+                              styles.statusDot,
+                              { backgroundColor: statusMeta.dotColor },
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              { color: statusMeta.textColor },
+                            ]}
+                          >
+                            {statusMeta.label}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Center Row: Phone Number */}
+                      <View style={styles.simNumberRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={styles.simPhoneText}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.75}
+                          >
+                            {sim.phoneNumber}
+                          </Text>
+                          {sim.formatRhythmName ? (
+                            <Text style={styles.simRhythmText}>{sim.formatRhythmName}</Text>
+                          ) : null}
+                        </View>
                       </View>
                     </View>
 
-                    {/* Center Row: Phone Number */}
-                    <View style={styles.simNumberRow}>
+                    {/* Docked Bottom Bar: Valuation Price + Pill Actions */}
+                    <View style={styles.simFooterRow}>
                       <View style={{ flex: 1 }}>
+                        <Text style={styles.priceLabel}>Định giá niêm yết</Text>
                         <Text
-                          style={styles.simPhoneText}
+                          style={styles.priceValue}
                           numberOfLines={1}
                           adjustsFontSizeToFit
                           minimumFontScale={0.75}
                         >
-                          {sim.phoneNumber}
+                          {sim.price > 0
+                            ? `${sim.price.toLocaleString('vi-VN')} ₫`
+                            : 'Chưa định giá'}
                         </Text>
-                        {sim.formatRhythmName ? (
-                          <Text style={styles.simRhythmText}>{sim.formatRhythmName}</Text>
-                        ) : null}
+                      </View>
+
+                      <View style={styles.actionPillsGroup}>
+                        <TouchableOpacity
+                          style={styles.pillBtnSoft}
+                          onPress={() => handleOpenAiValuation(sim)}
+                          activeOpacity={0.8}
+                        >
+                          <MaterialCommunityIcons name="creation" size={14} color="#001743" />
+                          <Text style={styles.pillBtnSoftText}>AI</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.pillBtnSoft}
+                          onPress={() => handleOpenManualPriceEdit(sim)}
+                          activeOpacity={0.8}
+                        >
+                          <MaterialCommunityIcons name="pencil-outline" size={14} color="#001743" />
+                          <Text style={styles.pillBtnSoftText}>Giá</Text>
+                        </TouchableOpacity>
+
                       </View>
                     </View>
                   </View>
-
-                  {/* Docked Bottom Bar: Valuation Price + Pill Actions */}
-                  <View style={styles.simFooterRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.priceLabel}>Định giá niêm yết</Text>
-                      <Text
-                        style={styles.priceValue}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.75}
-                      >
-                        {sim.price > 0
-                          ? `${sim.price.toLocaleString('vi-VN')} ₫`
-                          : 'Chưa định giá'}
-                      </Text>
-                    </View>
-
-                    <View style={styles.actionPillsGroup}>
-                      <TouchableOpacity
-                        style={styles.pillBtnSoft}
-                        onPress={() => handleOpenAiValuation(sim)}
-                        activeOpacity={0.8}
-                      >
-                        <MaterialCommunityIcons name="creation" size={14} color="#001743" />
-                        <Text style={styles.pillBtnSoftText}>AI</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.pillBtnSoft}
-                        onPress={() => handleOpenManualPriceEdit(sim)}
-                        activeOpacity={0.8}
-                      >
-                        <MaterialCommunityIcons name="pencil-outline" size={14} color="#001743" />
-                        <Text style={styles.pillBtnSoftText}>Giá</Text>
-                      </TouchableOpacity>
-
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
-          </ScrollView>
-          {ownerships.length > 1 && (
-            <Text style={styles.galleryPagination}>
-              {String(activeIndex + 1).padStart(2, '0')} / {String(ownerships.length).padStart(2, '0')}
-            </Text>
-          )}
+                );
+              })}
+            </ScrollView>
+            {ownerships.length > 1 && (
+              <Text style={styles.galleryPagination}>
+                {String(activeIndex + 1).padStart(2, '0')} / {String(ownerships.length).padStart(2, '0')}
+              </Text>
+            )}
           </>
         )}
       </ScrollView>

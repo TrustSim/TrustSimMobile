@@ -5,7 +5,6 @@
  */
 import React from 'react';
 import {
-  Animated,
   Modal,
   StyleSheet,
   Text,
@@ -61,11 +60,11 @@ export function SecureReviewSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onCancel}
+      onRequestClose={() => { if (!loading) onCancel(); }}
       statusBarTranslucent
     >
       <View style={styles.backdrop}>
-        <TouchableOpacity style={styles.dismissArea} onPress={onCancel} />
+        <TouchableOpacity style={styles.dismissArea} onPress={onCancel} disabled={loading} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, Spacing.xl) }]}>
           {/* Handle */}
           <View style={styles.handle} />
@@ -73,7 +72,7 @@ export function SecureReviewSheet({
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.shieldIcon}>
-              <MaterialCommunityIcons name="shield-check-outline" size={20} color={Colors.blue} />
+              <MaterialCommunityIcons name="shield-check-outline" size={20} color={Colors.navy} />
             </View>
             <Text style={styles.title}>{title}</Text>
           </View>
@@ -168,13 +167,13 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(22, 102, 197, 0.1)',
+    backgroundColor: '#EEF1FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: '600',
     color: Colors.text,
     flex: 1,
   },
@@ -240,7 +239,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: Colors.blue,
+    backgroundColor: Colors.navy,
     borderRadius: 12,
     minHeight: 52,
     marginBottom: Spacing.sm,

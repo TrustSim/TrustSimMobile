@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -9,16 +10,15 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../components/Header';
-import { MoneyField } from '../components/trust/MoneyField';
 import { ReceiptScreen } from '../components/trust/ReceiptScreen';
 import type { ReceiptData } from '../components/trust/ReceiptScreen';
 import { SecureReviewSheet } from '../components/trust/SecureReviewSheet';
 import type { ReviewItem } from '../components/trust/SecureReviewSheet';
-import { BorderRadius, Colors, Shadows, Spacing } from '../constants/theme';
+import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { extractErrorMessage } from '../services/apiClient';
 import { BiometricService } from '../services/biometricService';
@@ -29,13 +29,19 @@ export default function WithdrawScreen() {
   const { wallet, refreshWallet, profile } = useAuth();
 
   const [amount, setAmount] = useState<string>('');
-  const [bankCode, setBankCode] = useState<string>('MB');
-  const [bankName, setBankName] = useState<string>('MB Bank');
-  const [accountNumber, setAccountNumber] = useState<string>('0987654321');
-  const [accountHolderName, setAccountHolderName] = useState<string>(
-    profile?.fullName || 'NGUYEN VAN A'
-  );
-  const [note, setNote] = useState<string>('Rút tiền về tài khoản ngân hàng');
+  const [bankCode, setBankCode] = useState<string>('');
+  const [bankName, setBankName] = useState<string>('');
+  const [accountNumber, setAccountNumber] = useState<string>('');
+  const [accountHolderName, setAccountHolderName] = useState<string>('');
+  const [otherBank, setOtherBank] = useState(false);
+  const requestKey = useRef<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    if (profile?.fullName && !accountHolderName) {
+      setAccountHolderName(profile.fullName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase());
+    }
+  }, [profile?.fullName, accountHolderName]);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +49,10 @@ export default function WithdrawScreen() {
   // Modal and receipt states
   const [showReview, setShowReview] = useState<boolean>(false);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
+
+  useFocusEffect(useCallback(() => {
+    refreshWallet();
+  }, [refreshWallet]));
 
   const bankOptions = [
     { code: 'MB', name: 'MB Bank', fullName: 'Ngân hàng TMCP Quân Đội' },
@@ -55,70 +65,92 @@ export default function WithdrawScreen() {
 
   const availableBal = wallet?.availableBalance ?? 0;
   const numAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10) || 0;
+  const walletActive = wallet?.walletStatus === 'ACTIVE';
+  const amountValid = numAmount >= 50000 && numAmount <= 100000000 && numAmount <= availableBal;
+  const updateField = (setter: (value: string) => void, value: string) => {
+    setter(value);
+    requestKey.current = null;
+    setError(null);
+  };
+  const revealInput = (target: number) => {
+    setTimeout(() => scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(target, 32, true), 300);
+  };
 
   const handleOpenReview = () => {
-    if (numAmount < 50000) {
-      setError('Số tiền rút tối thiểu là 50.000 ₫.');
+    if (!Number.isSafeInteger(numAmount) || numAmount < 50000 || numAmount > 100000000) {
+      setError('Nhập số tiền từ 50.000 ₫ đến 100.000.000 ₫ mỗi lần.');
+      return;
+    }
+    if (!walletActive) {
+      setError('Ví chưa ở trạng thái hoạt động, không thể rút tiền.');
       return;
     }
     if (numAmount > availableBal) {
       setError('Số dư khả dụng không đủ để thực hiện giao dịch.');
       return;
     }
-    if (!accountNumber.trim()) {
-      setError('Vui lòng nhập số tài khoản ngân hàng.');
+    if (!/^[A-Za-z0-9]{6,30}$/.test(accountNumber.trim())) {
+      setError('Số tài khoản phải có 6–30 ký tự chữ hoặc số.');
       return;
     }
+    if (!/^[A-Za-z0-9_-]{2,20}$/.test(bankCode) || !bankName.trim()) {
+      setError('Vui lòng chọn hoặc nhập ngân hàng nhận tiền.');
+      return;
+    }
+    if (!/^[A-Za-z ]{2,150}$/.test(accountHolderName.trim())) {
+      setError('Tên chủ tài khoản phải viết hoa không dấu, chỉ gồm chữ và khoảng trắng.');
+      return;
+    }
+    Keyboard.dismiss();
     setError(null);
     setShowReview(true);
   };
 
   const handleConfirmWithdraw = async () => {
-    // 1. Biometric verification step
+    if (loading) return;
     setLoading(true);
     try {
       const bioResult = await BiometricService.authenticate(
-        `Xác thực vân tay/FaceID để rút ${numAmount.toLocaleString('vi-VN')} ₫`
+        `Xác nhận rút ${numAmount.toLocaleString('vi-VN')} ₫`
       );
-      if (!bioResult.success && Platform.OS !== 'web') {
-        // If biometric failed or not enrolled, proceed with password/alert
-        setError(bioResult.error || 'Xác thực sinh trắc học không thành công');
+      if (!bioResult.success) {
+        setError(bioResult.error || 'Xác thực thiết bị không thành công');
         setShowReview(false);
-        setLoading(false);
         return;
       }
 
-      // 2. Call withdraw API
+      requestKey.current ??= `WTH_${Date.now()}_${Math.random().toString(36).slice(2)}`;
       const res = await walletService.withdraw({
         amount: numAmount,
         destinationBankCode: bankCode,
         destinationBankName: bankName,
         destinationAccountNumber: accountNumber.trim(),
         destinationAccountHolderName: accountHolderName.trim().toUpperCase(),
-        note: note.trim() || undefined,
+        idempotencyKey: requestKey.current,
       });
 
       setShowReview(false);
 
       if (res.success && res.data) {
         await refreshWallet();
+        const completed = res.data.transactionStatus === 'COMPLETED' || res.data.status === 'COMPLETED';
         setReceiptData({
-          type: 'success',
-          title: 'Lệnh Rút Tiền Đã Tiếp Nhận',
-          amountDisplay: `- ${numAmount.toLocaleString('vi-VN')} ₫`,
-          description: 'Hệ thống đang tiến hành chuyển tiền qua cổng NAPAS 24/7 tới ngân hàng của bạn.',
+          type: completed ? 'success' : 'pending',
+          title: completed ? 'Giao Dịch Đã Hoàn Tất' : 'Yêu Cầu Rút Đã Tiếp Nhận',
+          amountDisplay: `- ${(res.data.amount ?? numAmount).toLocaleString('vi-VN')} ₫`,
+          description: completed
+            ? 'Lệnh rút đã được hệ thống ghi nhận hoàn tất. Kênh chi hộ ngân hàng hiện đang ở chế độ mô phỏng.'
+            : 'Yêu cầu đang xử lý. Theo dõi trạng thái trong lịch sử giao dịch ví.',
           details: [
-            { label: 'Ngân hàng thụ hưởng', value: bankName },
-            { label: 'Số tài khoản nhận', value: accountNumber, masked: true },
-            { label: 'Chủ tài khoản', value: accountHolderName.toUpperCase() },
-            { label: 'Phí giao dịch', value: '0 ₫ (Miễn phí)' },
-            { label: 'Thời gian xử lý dự kiến', value: '1 - 3 phút' },
+            { label: 'Ngân hàng thụ hưởng', value: res.data.destinationBankName || bankName },
+            { label: 'Tài khoản nhận', value: res.data.destinationAccountNumberMasked || `••••${accountNumber.slice(-4)}` },
+            { label: 'Chủ tài khoản', value: res.data.destinationAccountHolderName || accountHolderName.toUpperCase() },
+            { label: 'Trạng thái', value: completed ? 'Hoàn tất trên hệ thống' : 'Đang xử lý' },
           ],
           referenceId: res.data.transactionCode,
-          timestamp: new Date().toISOString(),
+          timestamp: res.data.completedAt || res.data.createdAt || new Date().toISOString(),
           nextSteps: [
-            'Tiền sẽ được chuyển thẳng vào số tài khoản ngân hàng đã đăng ký.',
-            'Nếu quá 15 phút chưa nhận được, vui lòng liên hệ hỗ trợ TrustSim.',
+            'Kiểm tra biến động số dư trong lịch sử giao dịch ví.',
           ],
         });
       } else {
@@ -146,15 +178,15 @@ export default function WithdrawScreen() {
 
   const reviewItems: ReviewItem[] = [
     { label: 'Số tiền rút', value: `${numAmount.toLocaleString('vi-VN')} ₫`, prominent: true },
-    { label: 'Phí dịch vụ', value: '0 ₫ (Miễn phí)' },
     { label: 'Ngân hàng nhận', value: bankName },
     { label: 'Tài khoản nhận', value: accountNumber, masked: true },
     { label: 'Tên người nhận', value: accountHolderName.toUpperCase() },
-    { label: 'Thời gian xử lý', value: '24/7 (tối đa 5 phút)' },
+    { label: 'Số dư dự kiến còn', value: `${Math.max(0, availableBal - numAmount).toLocaleString('vi-VN')} ₫` },
   ];
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <Header title="Rút Tiền Về Ngân Hàng" showBack onBack={() => router.back()} />
 
       <KeyboardAvoidingView
@@ -162,21 +194,46 @@ export default function WithdrawScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
-          {/* Available balance overview */}
-          <MoneyField
-            rows={[
-              { label: 'Số dư khả dụng để rút', amount: availableBal, color: Colors.navy },
-            ]}
-            style={{ marginBottom: Spacing.lg }}
-          />
+          <View style={styles.balancePanel}>
+            <Text style={styles.balanceCaption}>Số dư khả dụng để rút</Text>
+            <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>{availableBal.toLocaleString('vi-VN')} ₫</Text>
+            <Text style={styles.balanceHint}>{walletActive ? 'Giới hạn mỗi lệnh: 50.000–100.000.000 ₫' : 'Ví chưa ở trạng thái hoạt động, không thể rút tiền.'}</Text>
+          </View>
+
+          <View style={styles.formCard}>
+            <Text style={styles.fieldLabel}>Số tiền rút</Text>
+            <View style={styles.amountInputRow}>
+              <TextInput
+                style={styles.amountInput}
+                value={numAmount > 0 ? numAmount.toLocaleString('vi-VN') : ''}
+                onChangeText={(val) => updateField(setAmount, val.replace(/[^0-9]/g, ''))}
+                onFocus={(event) => revealInput(event.nativeEvent.target)}
+                placeholder="0"
+                placeholderTextColor={Colors.textMuted}
+                keyboardType="number-pad"
+                maxLength={15}
+              />
+              <Text style={styles.inputCurrency}>₫</Text>
+            </View>
+            {availableBal >= 50000 && <TouchableOpacity
+              style={styles.withdrawAllBtn}
+              onPress={() => updateField(setAmount, Math.min(availableBal, 100000000).toString())}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.withdrawAllText}>Rút tối đa {Math.min(availableBal, 100000000).toLocaleString('vi-VN')} ₫</Text>
+            </TouchableOpacity>}
+          </View>
 
           {/* Bank selector */}
           <View style={styles.formCard}>
-            <Text style={styles.fieldLabel}>NGÂN HÀNG THỤ HƯỞNG</Text>
-            <View style={styles.bankGrid}>
+            <Text style={styles.fieldLabel}>Ngân hàng nhận tiền</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bankGrid} keyboardShouldPersistTaps="handled">
               {bankOptions.map((b) => {
                 const isSelected = bankCode === b.code;
                 return (
@@ -184,8 +241,9 @@ export default function WithdrawScreen() {
                     key={b.code}
                     style={[styles.bankOption, isSelected && styles.bankOptionSelected]}
                     onPress={() => {
-                      setBankCode(b.code);
+                      updateField(setBankCode, b.code);
                       setBankName(b.name);
+                      setOtherBank(false);
                     }}
                     activeOpacity={0.8}
                   >
@@ -196,82 +254,89 @@ export default function WithdrawScreen() {
                   </TouchableOpacity>
                 );
               })}
-            </View>
+              <TouchableOpacity
+                style={[styles.bankOption, otherBank && styles.bankOptionSelected]}
+                onPress={() => { updateField(setBankCode, ''); setBankName(''); setOtherBank(true); }}
+              >
+                <Text style={styles.bankCodeText}>Khác</Text>
+              </TouchableOpacity>
+            </ScrollView>
+            {otherBank && (
+              <View style={styles.otherBankFields}>
+                <Text style={styles.fieldLabel}>Mã ngân hàng</Text>
+                <TextInput
+                  style={styles.otherBankInput}
+                  value={bankCode}
+                  onChangeText={(val) => updateField(setBankCode, val.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+                  placeholder="VD: ACB"
+                  placeholderTextColor={Colors.textMuted}
+                  autoCapitalize="characters"
+                  maxLength={20}
+                  onFocus={(event) => revealInput(event.nativeEvent.target)}
+                />
+                <Text style={styles.fieldLabel}>Tên ngân hàng</Text>
+                <TextInput
+                  style={styles.otherBankInput}
+                  value={bankName}
+                  onChangeText={(val) => updateField(setBankName, val)}
+                  placeholder="Tên ngân hàng nhận tiền"
+                  placeholderTextColor={Colors.textMuted}
+                  maxLength={150}
+                  onFocus={(event) => revealInput(event.nativeEvent.target)}
+                />
+              </View>
+            )}
 
             {/* Account number */}
-            <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>SỐ TÀI KHOẢN NGÂN HÀNG</Text>
+            <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>Số tài khoản</Text>
             <View style={styles.inputBox}>
               <MaterialCommunityIcons name="credit-card-outline" size={18} color={Colors.navy} />
               <TextInput
                 style={styles.textInput}
                 value={accountNumber}
-                onChangeText={setAccountNumber}
+                onChangeText={(val) => updateField(setAccountNumber, val.replace(/[^A-Za-z0-9]/g, ''))}
+                onFocus={(event) => revealInput(event.nativeEvent.target)}
                 placeholder="Nhập số tài khoản"
                 placeholderTextColor={Colors.textMuted}
-                keyboardType="number-pad"
+                keyboardType="default"
+                autoCapitalize="characters"
+                maxLength={30}
               />
             </View>
 
             {/* Holder Name */}
-            <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)</Text>
+            <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>Chủ tài khoản (không dấu)</Text>
             <View style={styles.inputBox}>
               <MaterialCommunityIcons name="account-outline" size={18} color={Colors.navy} />
               <TextInput
                 style={[styles.textInput, { textTransform: 'uppercase' }]}
                 value={accountHolderName}
-                onChangeText={(val) => setAccountHolderName(val.toUpperCase())}
-                placeholder="NGUYEN VAN A"
+                onChangeText={(val) => updateField(setAccountHolderName, val.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase())}
+                onFocus={(event) => revealInput(event.nativeEvent.target)}
+                placeholder="Tên đúng như trên tài khoản ngân hàng"
                 placeholderTextColor={Colors.textMuted}
                 autoCapitalize="characters"
+                maxLength={150}
               />
             </View>
+            <Text style={styles.accountHint}>Kiểm tra lại số tài khoản và tên người nhận trước khi xác nhận.</Text>
           </View>
 
-          {/* Amount to withdraw */}
-          <View style={styles.formCard}>
-            <Text style={styles.fieldLabel}>SỐ TIỀN RÚT (₫)</Text>
-            <View style={styles.amountInputRow}>
-              <TextInput
-                style={styles.amountInput}
-                value={numAmount > 0 ? numAmount.toLocaleString('vi-VN') : ''}
-                onChangeText={(val) => setAmount(val.replace(/[^0-9]/g, ''))}
-                placeholder="0"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="number-pad"
-              />
-              <Text style={styles.inputCurrency}>₫</Text>
-            </View>
-
-            {/* Quick Withdraw All button */}
-            <TouchableOpacity
-              style={styles.withdrawAllBtn}
-              onPress={() => setAmount(availableBal.toString())}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.withdrawAllText}>Rút toàn bộ số dư: {availableBal.toLocaleString('vi-VN')} ₫</Text>
-            </TouchableOpacity>
-
-            {error ? (
-              <View style={styles.errorBox}>
-                <MaterialCommunityIcons name="alert-circle-outline" size={14} color={Colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            ) : null}
-          </View>
+          {error ? <View style={styles.errorBox}><MaterialCommunityIcons name="alert-circle-outline" size={16} color={Colors.danger} /><Text style={styles.errorText}>{error}</Text></View> : null}
 
           {/* Security policy notice */}
           <View style={styles.securityBox}>
             <MaterialCommunityIcons name="shield-lock-outline" size={18} color={Colors.navy} />
             <Text style={styles.securityText}>
-              Xác thực sinh trắc học (vân tay / khuôn mặt) sẽ được yêu cầu ở bước rà soát trước khi lệnh rút tiền được gửi đi.
+              Cần xác thực sinh trắc học trước khi gửi lệnh. Kênh chi hộ hiện đang mô phỏng; hoàn tất trên hệ thống không xác nhận tiền đã chuyển thật.
             </Text>
           </View>
 
           {/* Continue CTA */}
           <TouchableOpacity
-            style={[styles.continueBtn, (numAmount < 50000 || numAmount > availableBal) && styles.continueBtnDisabled]}
+            style={[styles.continueBtn, (!amountValid || !walletActive || loading) && styles.continueBtnDisabled]}
             onPress={handleOpenReview}
-            disabled={numAmount < 50000 || numAmount > availableBal}
+            disabled={!amountValid || !walletActive || loading}
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Rà soát lệnh rút tiền"
@@ -292,7 +357,7 @@ export default function WithdrawScreen() {
         title="Rà Soát Lệnh Rút Tiền"
         confirmLabel={`Xác nhận rút ${numAmount.toLocaleString('vi-VN')} ₫`}
         items={reviewItems}
-        warning="Vui lòng đảm bảo số tài khoản nhận tiền chính xác. TrustSim không chịu trách nhiệm nếu quý khách nhập sai thông tin ngân hàng."
+        warning="Vui lòng kiểm tra tài khoản nhận. Kênh chi hộ hiện đang mô phỏng; giao dịch hoàn tất trên hệ thống không đồng nghĩa ngân hàng đã chuyển tiền thật."
         onConfirm={handleConfirmWithdraw}
         onCancel={() => setShowReview(false)}
         loading={loading}
@@ -304,50 +369,65 @@ export default function WithdrawScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#F7F8FD',
+  },
+  cloudGlow: {
+    position: 'absolute', top: 60, right: -90, width: 280, height: 280,
+    borderRadius: 140, backgroundColor: '#DFE5FF', opacity: 0.78,
   },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: 120,
+    flexGrow: 1,
   },
+  balancePanel: {
+    backgroundColor: Colors.navy, borderRadius: 18, padding: 20, marginBottom: 16,
+  },
+  balanceCaption: { color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600' },
+  balanceValue: { color: '#FFFFFF', fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'], marginTop: 6 },
+  balanceHint: { color: 'rgba(255,255,255,0.68)', fontSize: 12, lineHeight: 18, marginTop: 10 },
+  otherBankFields: { gap: 8, marginTop: 10 },
+  otherBankInput: {
+    height: 44, borderRadius: 10, borderWidth: 1, borderColor: Colors.line,
+    backgroundColor: '#F7F8FD', paddingHorizontal: 12, color: Colors.ink,
+  },
+  accountHint: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 10 },
   formCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.lg,
     marginBottom: Spacing.lg,
-    ...Shadows.card,
   },
   fieldLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.ink,
     marginBottom: Spacing.xs,
   },
   bankGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
+    gap: 8,
+    paddingVertical: 2,
   },
   bankOption: {
-    width: '31%',
+    minWidth: 106,
     backgroundColor: Colors.surfaceAlt,
-    borderRadius: BorderRadius.sm,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.xs + 2,
     alignItems: 'center',
-    minHeight: 52,
+    minHeight: 48,
     justifyContent: 'center',
   },
   bankOptionSelected: {
-    borderColor: Colors.blue,
-    backgroundColor: 'rgba(22, 102, 197, 0.08)',
+    borderColor: Colors.indigo,
+    backgroundColor: '#EEF1FF',
   },
   bankCodeText: {
     fontSize: 13,
@@ -355,7 +435,7 @@ const styles = StyleSheet.create({
     color: Colors.navy,
   },
   bankCodeTextSelected: {
-    color: Colors.blue,
+    color: Colors.navy,
   },
   bankNameText: {
     fontSize: 10,
@@ -384,7 +464,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 2,
-    borderBottomColor: Colors.blue,
+    borderBottomColor: Colors.indigo,
     paddingBottom: Spacing.xs,
     marginBottom: Spacing.sm,
   },
@@ -409,7 +489,7 @@ const styles = StyleSheet.create({
   withdrawAllText: {
     fontSize: 12,
     fontWeight: '700',
-    color: Colors.blue,
+    color: Colors.indigo,
   },
   errorBox: {
     flexDirection: 'row',
@@ -419,6 +499,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     padding: Spacing.xs + 2,
     marginTop: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   errorText: {
     fontSize: 12,
@@ -442,8 +523,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: Colors.blue,
-    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.navy,
+    borderRadius: 14,
     minHeight: 52,
   },
   continueBtnDisabled: {
