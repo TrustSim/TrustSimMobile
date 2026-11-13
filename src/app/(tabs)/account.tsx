@@ -2,7 +2,9 @@ import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -74,6 +76,7 @@ export default function IdentityAccountScreen() {
   const [verifiedSimsCount, setVerifiedSimsCount] = useState(0);
   const [kycData, setKycData] = useState<KycStatusDto | null>(null);
   const [kycHistory, setKycHistory] = useState<KycStatusDto[]>([]);
+  const [kycHistoryTotal, setKycHistoryTotal] = useState(0);
 
   // State Chỉnh sửa thông tin cá nhân
   const [showEditModal, setShowEditModal] = useState(false);
@@ -94,7 +97,7 @@ export default function IdentityAccountScreen() {
   const loadAccountDetails = useCallback(async () => {
     try {
       const [simRes, kycRes, historyRes] = await Promise.allSettled([
-        simService.getMyOwnerships({ pageIndex: 1, pageSize: 20 }),
+        simService.getMyOwnerships({ pageIndex: 1, pageSize: 20, status: 'ACTIVE' }),
         kycService.getKycStatus(),
         kycService.getKycHistory({ pageIndex: 1, pageSize: 20 }),
       ]);
@@ -110,6 +113,9 @@ export default function IdentityAccountScreen() {
           ? historyRes.value.data
           : historyRes.value.data.items || [];
         setKycHistory(hItems);
+        setKycHistoryTotal(Array.isArray(historyRes.value.data)
+          ? hItems.length
+          : historyRes.value.data.totalCount ?? hItems.length);
       }
     } catch {
       // Ignore network errors quietly
@@ -238,6 +244,7 @@ export default function IdentityAccountScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -245,32 +252,7 @@ export default function IdentityAccountScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* ─── 1. UNIFIED TOP HEADER ─── */}
-        <View style={styles.topHeader}>
-          <Text style={styles.pageTitle}>Hồ sơ định danh</Text>
-
-          <View style={styles.topActionsRow}>
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={handleOpenEditProfile}
-              activeOpacity={0.8}
-              accessibilityLabel="Chỉnh sửa hồ sơ"
-            >
-              <MaterialCommunityIcons name="account-edit-outline" size={19} color={Colors.navy} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={() => setShowPasswordModal(true)}
-              activeOpacity={0.8}
-              accessibilityLabel="Đổi mật khẩu"
-            >
-              <MaterialCommunityIcons name="lock-outline" size={19} color={Colors.navy} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ─── 2. CENTERED PROFILE SHOWCASE CARD (Image 1 & Image 4 Style) ─── */}
+        {/* Profile */}
         <View style={styles.profileHeroCard}>
           {/* Centered Avatar */}
           <View style={styles.avatarWrap}>
@@ -291,14 +273,6 @@ export default function IdentityAccountScreen() {
           <Text style={styles.profileHandle} numberOfLines={1}>
             {user?.email || profile?.email || profile?.phoneNumber || 'Chưa cập nhật email'}
           </Text>
-
-          {/* KYC Status Pill */}
-          <View style={[styles.kycStatusPill, { backgroundColor: kycMeta.bg }]}>
-            <View style={[styles.kycStatusDot, { backgroundColor: kycMeta.dot }]} />
-            <Text style={[styles.kycStatusText, { color: kycMeta.color }]}>
-              {kycMeta.label}
-            </Text>
-          </View>
 
           {/* Rejection Notice */}
           {currentStatus === 'REJECTED' && kycData?.rejectionReason ? (
@@ -322,7 +296,7 @@ export default function IdentityAccountScreen() {
             </TouchableOpacity>
           )}
 
-          {/* 3 Horizontal Stat Blocks (Image 4 Style) */}
+          {/* Compact account summary */}
           <View style={styles.profileStatsRow}>
             <TouchableOpacity
               style={styles.profileStatBlock}
@@ -348,12 +322,12 @@ export default function IdentityAccountScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.profileStatBlock}
+              style={[styles.profileStatBlock, styles.profileStatBlockLast]}
               onPress={() => setActiveTab('HISTORY')}
               activeOpacity={0.8}
             >
               <Text style={styles.profileStatLabel}>Hồ sơ KYC</Text>
-              <Text style={styles.profileStatVal}>{kycHistory.length} lượt</Text>
+              <Text style={styles.profileStatVal}>{kycHistoryTotal} lượt</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -386,7 +360,7 @@ export default function IdentityAccountScreen() {
                 activeTab === 'HISTORY' && styles.segmentBtnTextActive,
               ]}
             >
-              Lịch sử eKYC ({kycHistory.length})
+              Lịch sử eKYC ({kycHistoryTotal})
             </Text>
           </TouchableOpacity>
         </View>
@@ -518,7 +492,7 @@ export default function IdentityAccountScreen() {
                           </View>
                           <View>
                             <Text style={styles.kycCodeText}>
-                              HỒ SƠ #{item.id?.slice(0, 8).toUpperCase() || 'EKYC'}
+                              Hồ sơ #{item.id?.slice(0, 8).toUpperCase() || 'EKYC'}
                             </Text>
                             <Text style={styles.kycDateText}>{dateStr}</Text>
                           </View>
@@ -585,7 +559,7 @@ export default function IdentityAccountScreen() {
           onPress={logout}
           activeOpacity={0.8}
         >
-          <MaterialCommunityIcons name="logout" size={17} color="#E11D48" />
+          <MaterialCommunityIcons name="logout" size={17} color={Colors.textSecondary} />
           <Text style={styles.logoutText}>Đăng xuất khỏi thiết bị</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -597,7 +571,7 @@ export default function IdentityAccountScreen() {
         transparent
         onRequestClose={() => setShowEditModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Chỉnh sửa thông tin</Text>
@@ -610,7 +584,7 @@ export default function IdentityAccountScreen() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 400 }}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ maxHeight: 400, flexShrink: 1 }}>
               <View style={styles.inputGroup}>
                 <View style={styles.labelWithLockRow}>
                   <Text style={styles.inputLabel}>Số CCCD / Mã định danh</Text>
@@ -696,7 +670,7 @@ export default function IdentityAccountScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── MODAL ĐỔI MẬT KHẨU ── */}
@@ -706,7 +680,7 @@ export default function IdentityAccountScreen() {
         transparent
         onRequestClose={() => setShowPasswordModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Đổi mật khẩu</Text>
@@ -719,7 +693,7 @@ export default function IdentityAccountScreen() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 340 }}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ maxHeight: 340, flexShrink: 1 }}>
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Mật khẩu hiện tại *</Text>
                 <View style={styles.passwordInputWrap}>
@@ -792,7 +766,7 @@ export default function IdentityAccountScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -801,59 +775,35 @@ export default function IdentityAccountScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F7FB',
+    backgroundColor: Colors.background,
+  },
+  cloudGlow: {
+    position: 'absolute',
+    top: 80,
+    right: -90,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: Colors.cloud2,
+    opacity: 0.8,
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 20,
     paddingBottom: 114,
   },
 
-  // 1. Unified Top Header
-  topHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 18,
-  },
-  pageTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#001743',
-    letterSpacing: -0.6,
-  },
-  topActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  iconCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 9999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#001743',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-
-  // 2. Centered Profile Showcase Card (Image 1 & Image 4 Style)
+  // Profile card
   profileHeroCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    padding: 20,
+    backgroundColor: Colors.glass,
+    borderRadius: 18,
+    padding: 22,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.05)',
+    borderColor: Colors.line,
     shadowColor: '#001743',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.04,
     shadowRadius: 16,
     elevation: 3,
     marginBottom: 18,
@@ -866,16 +816,16 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#EEF1FA',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+    backgroundColor: Colors.navy,
+    borderWidth: 3,
+    borderColor: Colors.cloud3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarInitials: {
     fontSize: 24,
-    fontWeight: '800',
-    color: '#001743',
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   avatarVerifiedBadge: {
     position: 'absolute',
@@ -891,15 +841,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   profileName: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#001743',
-    letterSpacing: -0.4,
+    fontSize: 23,
+    fontWeight: '600',
+    color: Colors.ink,
+    letterSpacing: -0.8,
   },
   profileHandle: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
+    fontWeight: '400',
+    color: Colors.textSecondary,
     marginTop: 2,
   },
   kycStatusPill: {
@@ -918,7 +868,7 @@ const styles = StyleSheet.create({
   },
   kycStatusText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   rejectionAlert: {
     flexDirection: 'row',
@@ -943,7 +893,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: '#001743',
-    borderRadius: 9999,
+    borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 11,
     marginTop: 14,
@@ -956,17 +906,22 @@ const styles = StyleSheet.create({
   },
   profileStatsRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 16,
+    marginTop: 18,
     alignSelf: 'stretch',
+    borderTopWidth: 1,
+    borderTopColor: Colors.line,
+    paddingTop: 16,
   },
   profileStatBlock: {
     flex: 1,
-    backgroundColor: '#F6F7FB',
-    borderRadius: 18,
-    paddingVertical: 11,
-    paddingHorizontal: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
     alignItems: 'center',
+    borderRightWidth: 1,
+    borderRightColor: Colors.line,
+  },
+  profileStatBlockLast: {
+    borderRightWidth: 0,
   },
   profileStatLabel: {
     fontSize: 11,
@@ -975,7 +930,7 @@ const styles = StyleSheet.create({
   },
   profileStatVal: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#001743',
     marginTop: 3,
     fontVariant: ['tabular-nums'],
@@ -984,39 +939,41 @@ const styles = StyleSheet.create({
   // 3. Segmented Tab Switcher
   segmentContainer: {
     flexDirection: 'row',
-    backgroundColor: '#EEF1FA',
-    borderRadius: 9999,
+    backgroundColor: 'rgba(255,255,255,0.74)',
+    borderRadius: 14,
     padding: 4,
     marginBottom: 16,
+    borderWidth: 1,
+    borderColor: Colors.line,
   },
   segmentBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
-    borderRadius: 9999,
+    borderRadius: 10,
   },
   segmentBtnActive: {
     backgroundColor: '#001743',
   },
   segmentBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
   },
   segmentBtnTextActive: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontWeight: '600',
   },
 
   // Tab 1: Record Card
   recordCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    backgroundColor: Colors.glass,
+    borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.05)',
+    borderColor: Colors.line,
     marginBottom: 12,
   },
   recordRow: {
@@ -1044,7 +1001,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F4FB',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 9999,
+    borderRadius: 8,
   },
   lockedValText: {
     fontSize: 12.5,
@@ -1054,7 +1011,7 @@ const styles = StyleSheet.create({
   },
   recordVal: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#001743',
     textAlign: 'right',
     flexShrink: 1,
@@ -1077,17 +1034,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    backgroundColor: Colors.glass,
+    borderRadius: 12,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.05)',
+    borderColor: Colors.line,
   },
   quickSettingIcon: {
     width: 30,
     height: 30,
-    borderRadius: 10,
-    backgroundColor: '#F1F4FB',
+    borderRadius: 8,
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1099,13 +1056,13 @@ const styles = StyleSheet.create({
 
   // Tab 2: KYC History
   emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    backgroundColor: Colors.glass,
+    borderRadius: 16,
     paddingVertical: 28,
     paddingHorizontal: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.05)',
+    borderColor: Colors.line,
     marginBottom: 16,
   },
   emptyIconCircle: {
@@ -1129,7 +1086,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#001743',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 9999,
+    borderRadius: 12,
     marginTop: 14,
   },
   emptyCtaText: {
@@ -1142,11 +1099,11 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   kycHistoryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    backgroundColor: Colors.glass,
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.05)',
+    borderColor: Colors.line,
   },
   kycCardTopRow: {
     flexDirection: 'row',
@@ -1161,8 +1118,8 @@ const styles = StyleSheet.create({
   kycOrderBadge: {
     width: 32,
     height: 32,
-    borderRadius: 11,
-    backgroundColor: '#EEF1FA',
+    borderRadius: 8,
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1173,7 +1130,7 @@ const styles = StyleSheet.create({
   },
   kycCodeText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#001743',
   },
   kycDateText: {
@@ -1183,8 +1140,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   kycDetailStage: {
-    backgroundColor: '#F6F7FB',
-    borderRadius: 16,
+    backgroundColor: '#F1F3FF',
+    borderRadius: 10,
     padding: 12,
     marginTop: 12,
     gap: 6,
@@ -1201,7 +1158,7 @@ const styles = StyleSheet.create({
   },
   kycDetailVal: {
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#001743',
   },
 
@@ -1211,17 +1168,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 9999,
+    backgroundColor: Colors.glass,
+    borderRadius: 12,
     paddingVertical: 13,
     borderWidth: 1,
-    borderColor: 'rgba(225, 29, 72, 0.16)',
+    borderColor: Colors.line,
     marginTop: 4,
   },
   logoutText: {
     fontSize: 13.5,
-    fontWeight: '700',
-    color: '#E11D48',
+    fontWeight: '600',
+    color: Colors.textSecondary,
   },
 
   // Modals
@@ -1231,12 +1188,13 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    backgroundColor: '#F7F8FD',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 26,
+    maxHeight: '92%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1246,7 +1204,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#001743',
   },
   modalCloseBtn: {
@@ -1287,8 +1245,8 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   disabledInputBox: {
-    backgroundColor: '#F6F7FB',
-    borderRadius: 16,
+    backgroundColor: '#EEF1FF',
+    borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
@@ -1299,12 +1257,12 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   textInput: {
-    backgroundColor: '#F6F7FB',
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '500',
     color: '#001743',
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.08)',
@@ -1312,8 +1270,8 @@ const styles = StyleSheet.create({
   passwordInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F6F7FB',
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.08)',
     paddingHorizontal: 14,
@@ -1322,7 +1280,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '500',
     color: '#001743',
   },
   eyeBtn: {
@@ -1336,7 +1294,7 @@ const styles = StyleSheet.create({
   modalCancelBtn: {
     flex: 1,
     height: 46,
-    borderRadius: 9999,
+    borderRadius: 10,
     backgroundColor: '#F1F4FB',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1349,7 +1307,7 @@ const styles = StyleSheet.create({
   modalSubmitBtn: {
     flex: 1.5,
     height: 46,
-    borderRadius: 9999,
+    borderRadius: 10,
     backgroundColor: '#001743',
     alignItems: 'center',
     justifyContent: 'center',

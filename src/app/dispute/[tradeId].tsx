@@ -14,8 +14,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../../components/Header';
-import { EvidenceCard } from '../../components/trust/EvidenceCard';
-import type { EvidenceItem } from '../../components/trust/EvidenceCard';
 import { ReceiptScreen } from '../../components/trust/ReceiptScreen';
 import type { ReceiptData } from '../../components/trust/ReceiptScreen';
 import { SecureReviewSheet } from '../../components/trust/SecureReviewSheet';
@@ -32,12 +30,6 @@ const DISPUTE_REASONS = [
   'SIM không có sóng hoặc không kích hoạt được chính chủ',
 ];
 
-const EVIDENCE_TYPES = [
-  { id: 'tttb', label: 'Ảnh chụp tin nhắn TTTB gửi 1414' },
-  { id: 'telco_doc', label: 'Phiếu xác nhận / từ chối tại quầy nhà mạng' },
-  { id: 'sim_card', label: 'Ảnh chụp phôi SIM & mã seri thực tế' },
-];
-
 export default function DisputeEvidenceScreen() {
   const router = useRouter();
   const { tradeId } = useLocalSearchParams<{ tradeId: string }>();
@@ -48,10 +40,6 @@ export default function DisputeEvidenceScreen() {
 
   const [selectedReason, setSelectedReason] = useState<string>(DISPUTE_REASONS[0]);
   const [customNote, setCustomNote] = useState<string>('');
-  const [selectedEvidenceType, setSelectedEvidenceType] = useState<string>(EVIDENCE_TYPES[0].label);
-
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [showCameraModal, setShowCameraModal] = useState<boolean>(false);
   const [showReviewSheet, setShowReviewSheet] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
@@ -107,32 +95,11 @@ export default function DisputeEvidenceScreen() {
     fetchTradeContext();
   }, [fetchTradeContext]);
 
-  const handleCaptureEvidence = () => {
-    setShowCameraModal(false);
-    const newItem: EvidenceItem = {
-      id: 'ev_' + Date.now(),
-      thumbnailUri:
-        'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=400&q=80',
-      timestamp: new Date().toISOString(),
-      evidenceType: selectedEvidenceType,
-      contractCode: activeTrade?.tradeTransactionCode || validTradeId.slice(0, 8).toUpperCase(),
-      status: 'pending',
-    };
-    setEvidenceList((prev) => [newItem, ...prev]);
-  };
-
   const handleOpenReview = () => {
     if (!validTradeId) {
       Alert.alert(
         'Chưa chọn giao dịch chuyển nhượng',
         'Vui lòng quay lại danh sách giao dịch chuyển nhượng và chọn giao dịch cần báo cáo sự cố.'
-      );
-      return;
-    }
-    if (evidenceList.length === 0) {
-      Alert.alert(
-        'Yêu cầu ảnh bằng chứng',
-        'Vui lòng chụp ít nhất 01 hình ảnh bằng chứng thực tế để hệ thống đóng băng khoản tiền ký quỹ và bảo vệ quyền lợi của bạn.'
       );
       return;
     }
@@ -143,19 +110,10 @@ export default function DisputeEvidenceScreen() {
     setSubmitting(true);
     const targetTradeId = validTradeId;
     const fullReason = customNote.trim()
-      ? `${selectedReason} — Chi tiết: ${customNote.trim()} (Đính kèm ${evidenceList.length} ảnh bằng chứng)`
-      : `${selectedReason} (Đính kèm ${evidenceList.length} ảnh bằng chứng)`;
+      ? `${selectedReason} — Chi tiết: ${customNote.trim()}`
+      : selectedReason;
 
     try {
-      // Upload proof images to trade transfer proof log
-      for (const ev of evidenceList) {
-        if (ev.thumbnailUri && targetTradeId) {
-          await transferService
-            .submitProof(targetTradeId, ev.thumbnailUri, `[BẰNG CHỨNG KHIẾU NẠI] ${ev.evidenceType}`)
-            .catch(() => { });
-        }
-      }
-
       const res = await disputeService.createDispute({
         tradeTransactionId: targetTradeId,
         reason: fullReason,
@@ -163,15 +121,13 @@ export default function DisputeEvidenceScreen() {
 
       setShowReviewSheet(false);
 
-      const refCode =
-        res.data?.id?.slice(0, 8).toUpperCase() ||
-        'DSP-' + Math.floor(100000 + Math.random() * 900000);
+      if (!res.success || !res.data) throw new Error(res.message || 'Không thể gửi khiếu nại.');
+      const refCode = res.data.id.slice(0, 8).toUpperCase();
 
       setReceiptData({
         type: 'pending',
-        title: 'Đã Tiếp Nhận Hồ Sơ Khiếu Nại',
-        description:
-          'Khoản tiền ký quỹ của giao dịch chuyển nhượng này đã được tạm khóa giải ngân. Bộ phận thẩm định của sàn đang kiểm tra bằng chứng hình ảnh bạn cung cấp.',
+        title: 'Đã Gửi Yêu Cầu Khiếu Nại',
+        description: 'Yêu cầu đã được ghi nhận. Bạn có thể theo dõi trạng thái xử lý trong danh sách tranh chấp.',
         details: [
           {
             label: 'Giao dịch chuyển nhượng',
@@ -179,39 +135,16 @@ export default function DisputeEvidenceScreen() {
           },
           { label: 'Số thuê bao', value: activeTrade?.simPhoneNumber || 'Theo hồ sơ chuyển nhượng' },
           { label: 'Lý do khiếu nại', value: selectedReason },
-          { label: 'Số bằng chứng đính kèm', value: `${evidenceList.length} hình ảnh xác thực` },
-          { label: 'Trạng thái tiền ký quỹ', value: 'Đã phong tỏa bảo vệ' },
         ],
         referenceId: `DSP-${refCode}`,
         timestamp: new Date().toISOString(),
         nextSteps: [
-          'Tiền ký quỹ sẽ được giữ nguyên trên sàn cho đến khi có kết luận đối soát.',
-          'Kết quả xử lý khiếu nại sẽ được cập nhật trực tiếp tại mục Quá trình chuyển nhượng trong vòng 24 giờ làm việc.',
+          'Theo dõi trạng thái yêu cầu trong tab Tranh chấp.',
         ],
       });
-    } catch {
+    } catch (error: any) {
       setShowReviewSheet(false);
-      setReceiptData({
-        type: 'pending',
-        title: 'Đã Ghi Nhận Bằng Chứng Khiếu Nại',
-        description:
-          'Hình ảnh bằng chứng và nội dung khiếu nại đã được ghi nhận kèm dấu thời gian thực cho giao dịch chuyển nhượng này. Khoản tiền ký quỹ được bảo vệ trong suốt quá trình thẩm định.',
-        details: [
-          {
-            label: 'Giao dịch chuyển nhượng',
-            value: activeTrade?.tradeTransactionCode || `#${targetTradeId.slice(0, 8)}`,
-          },
-          { label: 'Lý do khiếu nại', value: selectedReason },
-          { label: 'Số bằng chứng đính kèm', value: `${evidenceList.length} hình ảnh xác thực` },
-          { label: 'Trạng thái tiền ký quỹ', value: 'Tạm khóa giải ngân' },
-        ],
-        referenceId: 'DSP-' + Math.floor(100000 + Math.random() * 900000),
-        timestamp: new Date().toISOString(),
-        nextSteps: [
-          'Ban quản trị sàn sẽ đối chiếu hình ảnh bằng chứng với lịch sử nhà mạng.',
-          'Bạn có thể theo dõi tiến độ xử lý tại phân mục Hồ sơ khiếu nại.',
-        ],
-      });
+      Alert.alert('Chưa gửi được khiếu nại', error?.message || 'Vui lòng thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -237,7 +170,7 @@ export default function DisputeEvidenceScreen() {
             Khiếu nại là một bước trong quá trình chuyển nhượng
           </Text>
           <Text style={styles.emptyContextDesc}>
-            Bạn không cần phải nhập mã giao dịch thủ công. Vui lòng chọn giao dịch SIM đang chuyển nhượng gặp sự cố để hệ thống tự động liên kết hồ sơ và khóa giải ngân khoản tiền ký quỹ tương ứng.
+            Vui lòng chọn giao dịch SIM đang chuyển nhượng gặp sự cố để gửi yêu cầu khiếu nại đúng hồ sơ.
           </Text>
           <TouchableOpacity
             style={styles.goToTransfersBtn}
@@ -254,7 +187,7 @@ export default function DisputeEvidenceScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <Header title="Chụp Bằng Chứng Khiếu Nại" showBack onBack={() => router.back()} />
+      <Header title="Gửi yêu cầu khiếu nại" showBack onBack={() => router.back()} />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Breadcrumb chỉ dẫn bước con trong quá trình chuyển nhượng */}
@@ -266,8 +199,7 @@ export default function DisputeEvidenceScreen() {
             </Text>
           </View>
           <Text style={styles.subStepBannerDesc}>
-            Khi gửi ảnh bằng chứng sự cố ở bước này, hệ thống sẽ ngay lập tức{' '}
-            <Text style={styles.noticeTextBold}>tạm dừng giải ngân tiền ký quỹ</Text> của giao dịch chuyển nhượng bên dưới.
+            Mô tả rõ sự cố để bộ phận phụ trách xem xét trên hồ sơ giao dịch này.
           </Text>
         </View>
 
@@ -349,66 +281,9 @@ export default function DisputeEvidenceScreen() {
           </View>
         </View>
 
-        {/* 2. Chụp bằng chứng thực tế */}
-        <Text style={styles.sectionLabel}>2. CHỤP ẢNH BẰNG CHỨNG XÁC THỰC</Text>
-        <View style={styles.panel}>
-          <View style={styles.panelHeaderPad}>
-            <Text style={styles.panelSubhead}>Chọn loại tài liệu cần chụp:</Text>
-            <View style={styles.typeChipsCol}>
-              {EVIDENCE_TYPES.map((t) => {
-                const active = selectedEvidenceType === t.label;
-                return (
-                  <TouchableOpacity
-                    key={t.id}
-                    style={[styles.typeChip, active && styles.typeChipActive]}
-                    onPress={() => setSelectedEvidenceType(t.label)}
-                    activeOpacity={0.75}
-                  >
-                    <MaterialCommunityIcons
-                      name={active ? 'check-circle' : 'circle-outline'}
-                      size={16}
-                      color={active ? Colors.blue : Colors.textMuted}
-                    />
-                    <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
-                      {t.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <TouchableOpacity
-              style={styles.cameraBtn}
-              onPress={() => setShowCameraModal(true)}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Mở máy ảnh chụp bằng chứng khiếu nại"
-            >
-              <MaterialCommunityIcons name="camera-outline" size={20} color="#fff" />
-              <Text style={styles.cameraBtnText}>Mở Máy Ảnh Chụp Bằng Chứng</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Danh sách ảnh bằng chứng đã chụp */}
-        {evidenceList.length > 0 && (
-          <View style={{ marginBottom: Spacing.lg }}>
-            <Text style={styles.sectionLabel}>
-              BẰNG CHỨNG ĐÍNH KÈM ({evidenceList.length})
-            </Text>
-            {evidenceList.map((item) => (
-              <EvidenceCard
-                key={item.id}
-                evidence={item}
-                onRetake={() => setShowCameraModal(true)}
-              />
-            ))}
-          </View>
-        )}
-
         {/* Nút gửi yêu cầu khiếu nại */}
         <TouchableOpacity
-          style={[styles.submitDisputeBtn, evidenceList.length === 0 && styles.submitDisputeBtnMuted]}
+          style={styles.submitDisputeBtn}
           onPress={handleOpenReview}
           activeOpacity={0.85}
           accessibilityRole="button"
@@ -416,54 +291,16 @@ export default function DisputeEvidenceScreen() {
         >
           <MaterialCommunityIcons name="shield-alert-outline" size={20} color="#fff" />
           <Text style={styles.submitDisputeBtnText}>
-            Gửi Hồ Sơ Khiếu Nại & Khóa Giải Ngân
+            Gửi yêu cầu khiếu nại
           </Text>
         </TouchableOpacity>
       </ScrollView>
-
-      {/* Camera Framing Modal */}
-      <Modal visible={showCameraModal} animationType="slide" transparent>
-        <View style={styles.cameraBackdrop}>
-          <View style={styles.cameraTopBar}>
-            <TouchableOpacity
-              onPress={() => setShowCameraModal(false)}
-              style={styles.cameraCloseBtn}
-            >
-              <MaterialCommunityIcons name="close" size={24} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.cameraTopTitle}>Chụp Bằng Chứng Khiếu Nại</Text>
-            <View style={{ width: 40 }} />
-          </View>
-
-          <View style={styles.cameraFrame}>
-            <View style={styles.cornerTL} />
-            <View style={styles.cornerTR} />
-            <View style={styles.cornerBL} />
-            <View style={styles.cornerBR} />
-            <MaterialCommunityIcons name="camera-enhance-outline" size={44} color="rgba(255,255,255,0.75)" />
-            <Text style={styles.cameraFrameTitle}>{selectedEvidenceType}</Text>
-            <Text style={styles.cameraFrameSub}>
-              Đặt văn bản, phôi SIM hoặc màn hình kết quả tra cứu vào chính giữa khung ngắm. Đảm bảo chữ và số hiển thị sắc nét.
-            </Text>
-          </View>
-
-          <View style={styles.cameraBottomBar}>
-            <TouchableOpacity
-              style={styles.shutterOuter}
-              onPress={handleCaptureEvidence}
-              activeOpacity={0.75}
-            >
-              <View style={styles.shutterInner} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
       {/* Secure Review Sheet */}
       <SecureReviewSheet
         visible={showReviewSheet}
         title="Xác Nhận Mở Khiếu Nại Giao Dịch"
-        confirmLabel="Xác nhận gửi khiếu nại & khóa ký quỹ"
+        confirmLabel="Xác nhận gửi khiếu nại"
         items={[
           {
             label: 'Giao dịch chuyển nhượng',
@@ -479,9 +316,8 @@ export default function DisputeEvidenceScreen() {
             prominent: true,
           },
           { label: 'Nguyên nhân', value: selectedReason },
-          { label: 'Bằng chứng hình ảnh', value: `${evidenceList.length} ảnh chụp trực tiếp` },
         ]}
-        warning="Khi mở khiếu nại, hệ thống sẽ ngay lập tức đóng băng việc giải ngân khoản tiền ký quỹ để bảo vệ quyền lợi hợp pháp của các bên."
+        warning="Yêu cầu khiếu nại sẽ được gửi đến bộ phận phụ trách. Trạng thái ký quỹ được xác định theo tiến trình giao dịch trên hệ thống."
         onConfirm={handleSubmitDispute}
         onCancel={() => setShowReviewSheet(false)}
         loading={submitting}

@@ -1,6 +1,6 @@
 /**
  * ContractTimeline — linear step tracker for contract & SIM transfer flow.
- * Steps: Ký quỹ (Escrow) → Ký hợp đồng (OTP) → Sang tên & Bằng chứng → Nghiệm thu → Hoàn tất
+ * Steps: Ký quỹ → Ký OTP → Nộp bằng chứng → Xác nhận và giải ngân
  */
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
@@ -22,23 +22,18 @@ export const CONTRACT_STEPS: ContractStep[] = [
   },
   {
     key: 'PendingSignature',
-    label: 'Ký hợp đồng (OTP)',
+    label: 'Ký bằng OTP',
     sublabel: 'Hai bên xác thực chữ ký điện tử bằng OTP',
   },
   {
     key: 'PendingTransfer',
-    label: 'Sang tên & Bằng chứng',
+    label: 'Nộp bằng chứng',
     sublabel: 'Sang tên tại nhà mạng & chụp biên nhận',
   },
   {
-    key: 'PendingVerification',
-    label: 'Nghiệm thu SIM',
-    sublabel: 'Người mua kiểm tra SIM & xác nhận chính chủ',
-  },
-  {
     key: 'Completed',
-    label: 'Hoàn tất & Giải ngân',
-    sublabel: 'Giải ngân tiền ký quỹ cho người bán',
+    label: 'Xác nhận & giải ngân',
+    sublabel: 'Người mua xác nhận chính chủ, hệ thống giải ngân ký quỹ',
   },
 ];
 
@@ -78,8 +73,8 @@ export function statusToStepIndex(status: TradeTransactionStatus | string): numb
     PENDING_VERIFICATION: 3,
     SELLER_PROOF_SUBMITTED: 3,
     PENDING_BUYER_ACTION: 3,
-    Completed: 4,
-    COMPLETED: 4,
+    Completed: 3,
+    COMPLETED: 3,
   };
   return map[s] ?? 1;
 }
@@ -94,6 +89,7 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
   const s = String(status || '').trim();
   const isDisputed = s === 'Disputed' || s === 'DISPUTED';
   const isCancelled = s.startsWith('Cancelled') || s === 'CANCELLED' || isDisputed;
+  const isCompleted = s === 'Completed' || s === 'COMPLETED';
   const currentIndex = statusToStepIndex(s);
 
   if (compact) {
@@ -101,8 +97,8 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
       <View style={[styles.compactContainer, style]}>
         <View style={styles.compactTrackRow}>
           {CONTRACT_STEPS.map((step, i) => {
-            const isDone = !isCancelled && i < currentIndex;
-            const isActive = i === currentIndex && !isCancelled;
+            const isDone = !isCancelled && (isCompleted || i < currentIndex);
+            const isActive = i === currentIndex && !isCancelled && !isCompleted;
             return (
               <React.Fragment key={step.key}>
                 {i > 0 && (
@@ -129,7 +125,7 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
             styles.compactPill,
             isCancelled
               ? styles.compactPillDanger
-              : currentIndex === 4
+              : s === 'Completed' || s === 'COMPLETED'
               ? styles.compactPillSuccess
               : styles.compactPillInfo,
           ]}
@@ -140,7 +136,7 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
               {
                 backgroundColor: isCancelled
                   ? Colors.danger
-                  : currentIndex === 4
+                  : s === 'Completed' || s === 'COMPLETED'
                   ? Colors.success
                   : Colors.blue,
               },
@@ -152,7 +148,7 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
               {
                 color: isCancelled
                   ? Colors.danger
-                  : currentIndex === 4
+                  : s === 'Completed' || s === 'COMPLETED'
                   ? Colors.success
                   : Colors.blue,
               },
@@ -163,7 +159,7 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
               ? isDisputed
                 ? 'Đang khiếu nại'
                 : 'Đã hủy'
-              : `Bước ${Math.max(1, currentIndex + 1)}/5 · ${
+              : `Bước ${Math.max(1, currentIndex + 1)}/4 · ${
                   CONTRACT_STEPS[Math.max(0, currentIndex)]?.label
                 }`}
           </Text>
@@ -184,8 +180,8 @@ export function ContractTimeline({ status, compact = false, style }: ContractTim
       )}
 
       {CONTRACT_STEPS.map((step, i) => {
-        const isDone = !isCancelled && i < currentIndex;
-        const isActive = i === currentIndex && !isCancelled;
+        const isDone = !isCancelled && (isCompleted || i < currentIndex);
+        const isActive = i === currentIndex && !isCancelled && !isCompleted;
         const isLast = i === CONTRACT_STEPS.length - 1;
 
         return (

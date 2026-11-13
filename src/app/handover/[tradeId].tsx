@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../../components/Header';
 import { ContractTimeline, isTradeAwaitingSignature } from '../../components/trust/ContractTimeline';
@@ -41,6 +42,8 @@ export default function SimHandoverScreen() {
 
   // Modal chụp bằng chứng
   const [showCaptureModal, setShowCaptureModal] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView>(null);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [submittingProof, setSubmittingProof] = useState(false);
 
@@ -127,42 +130,38 @@ export default function SimHandoverScreen() {
     fetchProgress();
   }, [fetchProgress]);
 
-  // Chụp bằng chứng
-  const handleSimulateCapture = async () => {
-    setShowCaptureModal(false);
+  const openProofCamera = async () => {
+    const allowed = cameraPermission?.granted || (await requestCameraPermission()).granted;
+    if (!allowed) {
+      Alert.alert('Cần quyền máy ảnh', 'Cho phép truy cập máy ảnh để chụp biên nhận sang tên.');
+      return;
+    }
+    setShowCaptureModal(true);
+  };
+
+  const handleCaptureProof = async () => {
+    if (!cameraRef.current || !tradeId || submittingProof) return;
     setSubmittingProof(true);
-
-    const newEvidence: EvidenceItem = {
-      id: 'proof_' + Date.now(),
-      thumbnailUri:
-        'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=400&q=80',
-      timestamp: new Date().toISOString(),
-      evidenceType: 'Biên nhận quầy giao dịch nhà mạng',
-      contractCode: progress?.tradeTransactionCode || 'TRD-20261021',
-      status: 'pending',
-    };
-
     try {
-      await transferService.submitProof(
-        progress?.tradeId || tradeId || '',
-        newEvidence.thumbnailUri!,
-        'Đã chụp phiếu xác nhận sang tên tại điểm giao dịch'
-      );
-      setEvidenceList((prev) => [newEvidence, ...prev]);
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.8 });
+      if (!photo?.uri) throw new Error('Không thể chụp ảnh biên nhận.');
+      const result = await transferService.submitProofPhoto(tradeId, photo.uri);
+      if (!result.success) throw new Error(result.message || 'Không thể gửi ảnh bằng chứng.');
+      setShowCaptureModal(false);
       Alert.alert(
         'Đã gửi bằng chứng',
-        'Hình ảnh biên nhận sang tên đã được gửi lên hệ thống và đang chờ kiểm tra.'
+        'Biên nhận sang tên đã được tải lên hồ sơ giao dịch.'
       );
-      fetchProgress(true);
-    } catch {
-      setEvidenceList((prev) => [newEvidence, ...prev]);
+      await fetchProgress(true);
+    } catch (error: any) {
+      Alert.alert('Chưa gửi được bằng chứng', error?.message || 'Vui lòng thử lại.');
     } finally {
       setSubmittingProof(false);
     }
   };
 
   const handleRetakeEvidence = () => {
-    setShowCaptureModal(true);
+    void openProofCamera();
   };
 
   // Người mua xác nhận đã nhận SIM -> giải ngân tiền ký quỹ
@@ -266,6 +265,32 @@ export default function SimHandoverScreen() {
     contract?.simPhoneNumber ||
     trade?.simPhoneNumber ||
     'SIM Chuyển nhượng';
+
+  if (trade?.status === 'PendingEscrow') {
+    return (
+      <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <Header title="Tiến trình giao dịch" showBack onBack={() => router.back()} />
+        <ScrollView contentContainerStyle={styles.scrollContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchProgress(true)} tintColor={Colors.navy} />}>
+          <View style={styles.card}>
+            <Text style={styles.tradeCode}>#{displayTradeCode}</Text>
+            <Text style={styles.tradeSimNumber}>{displaySimNumber}</Text>
+            <Text style={styles.escrowAmountText}>{escrowAmount.toLocaleString('vi-VN')} ₫</Text>
+          </View>
+          <View style={styles.card}>
+            <ContractTimeline status="PendingEscrow" />
+          </View>
+          <View style={styles.gateCard}>
+            <Text style={styles.gateTitle}>Chờ hoàn tất ký quỹ</Text>
+            <Text style={styles.gateDesc}>Người mua cần hoàn tất khoản thanh toán còn lại. Khi tiền được giữ trong Escrow, hợp đồng sẽ mở bước ký bằng OTP.</Text>
+            {trade.escrowDeadline ? <Text style={styles.gateDesc}>Hạn thanh toán: {new Date(trade.escrowDeadline).toLocaleString('vi-VN')}</Text> : null}
+            <TouchableOpacity style={styles.captureCtaBtn} onPress={() => router.push('/(tabs)/wallet')}>
+              <Text style={styles.captureCtaText}>Xem ví của tôi</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   // Nếu hợp đồng CHƯA ký đủ 2 bên -> Yêu cầu thực hiện Bước Ký Hợp Đồng Bằng OTP trước (Đồng bộ 100% với Web Frontend)
   if (!isFullySigned) {
@@ -423,7 +448,7 @@ export default function SimHandoverScreen() {
         </View>
 
         {/* BƯỚC 1: Chụp ảnh bằng chứng sang tên tại nhà mạng */}
-        <View style={styles.checklistCard}>
+        {progress?.canSubmitProof && <View style={styles.checklistCard}>
           <View style={styles.stepPillRow}>
             <View style={styles.stepBadge}>
               <Text style={styles.stepBadgeText}>BƯỚC 1 · BẰNG CHỨNG SANG TÊN (SAU KHI ĐÃ KÝ HỢP ĐỒNG)</Text>
@@ -468,7 +493,7 @@ export default function SimHandoverScreen() {
           {/* Nút chụp ảnh bằng chứng sang tên */}
           <TouchableOpacity
             style={styles.captureCtaBtn}
-            onPress={() => setShowCaptureModal(true)}
+            onPress={openProofCamera}
             disabled={submittingProof}
             activeOpacity={0.85}
             accessibilityRole="button"
@@ -479,7 +504,7 @@ export default function SimHandoverScreen() {
               {submittingProof ? 'Đang tải bằng chứng...' : 'Chụp Ảnh Bằng Chứng Sang Tên SIM'}
             </Text>
           </TouchableOpacity>
-        </View>
+        </View>}
 
         {/* Danh sách ảnh bằng chứng đã gửi */}
         <View style={styles.evidenceHeaderRow}>
@@ -498,12 +523,12 @@ export default function SimHandoverScreen() {
           </View>
         ) : (
           evidenceList.map((item) => (
-            <EvidenceCard key={item.id} evidence={item} onRetake={handleRetakeEvidence} />
+            <EvidenceCard key={item.id} evidence={item} onRetake={progress?.canSubmitProof ? handleRetakeEvidence : undefined} />
           ))
         )}
 
         {/* BƯỚC 2: Nút xác nhận nhận SIM dành cho Bên Mua */}
-        <View style={styles.buyerActionCard}>
+        {progress?.canConfirmTransfer && <View style={styles.buyerActionCard}>
           <View style={styles.stepPillRow}>
             <View style={[styles.stepBadge, { backgroundColor: Colors.successLight }]}>
               <Text style={[styles.stepBadgeText, { color: Colors.success }]}>
@@ -525,7 +550,7 @@ export default function SimHandoverScreen() {
             <MaterialCommunityIcons name="shield-check" size={20} color="#fff" />
             <Text style={styles.confirmReceiptBtnText}>Xác Nhận Đã Nhận SIM & Giải Ngân</Text>
           </TouchableOpacity>
-        </View>
+        </View>}
 
         {/* BƯỚC CON TRONG QUÁ TRÌNH CHUYỂN NHƯỢNG: Báo cáo sự cố / Chụp bằng chứng khiếu nại */}
         <View style={styles.disputeSubStepCard}>
@@ -570,6 +595,7 @@ export default function SimHandoverScreen() {
           </View>
 
           <View style={styles.cameraGuideContainer}>
+            {cameraPermission?.granted && <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />}
             <View style={styles.frameCornerTopLeft} />
             <View style={styles.frameCornerTopRight} />
             <View style={styles.frameCornerBottomLeft} />
@@ -587,7 +613,8 @@ export default function SimHandoverScreen() {
           <View style={styles.cameraControls}>
             <TouchableOpacity
               style={styles.shutterBtn}
-              onPress={handleSimulateCapture}
+              onPress={handleCaptureProof}
+              disabled={submittingProof}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Bấm chụp ảnh biên nhận"

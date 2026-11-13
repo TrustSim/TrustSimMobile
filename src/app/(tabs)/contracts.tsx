@@ -12,10 +12,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/theme';
-import {
-  ContractTimeline,
-  isTradeAwaitingSignature,
-} from '../../components/trust/ContractTimeline';
+import { ContractTimeline } from '../../components/trust/ContractTimeline';
 import { contractService } from '../../services/contractService';
 import { disputeService } from '../../services/disputeService';
 import type { DisputeTicketDto, TradeTransactionDto } from '../../types';
@@ -31,6 +28,15 @@ function getDisputeStatusMeta(status?: string) {
     return { label: 'Từ chối', dot: '#E11D48', text: '#E11D48', bg: '#FFF1F2' };
   }
   return { label: 'Đang thẩm định', dot: '#4C5FD5', text: '#4C5FD5', bg: '#EEF1FA' };
+}
+
+function getTradeStage(status?: string) {
+  if (status === 'PendingEscrow') return { label: 'Chờ ký quỹ', step: 1, color: '#A16207', bg: '#FFFBEB' };
+  if (status === 'PendingSignature') return { label: 'Chờ ký OTP', step: 2, color: Colors.indigo, bg: '#EEF1FF' };
+  if (status === 'PendingTransfer') return { label: 'Đang sang tên', step: 3, color: Colors.navy, bg: Colors.cloud1 };
+  if (status === 'Completed') return { label: 'Đã hoàn tất', step: 4, color: '#118A4A', bg: '#E8F8EF' };
+  if (status === 'Disputed') return { label: 'Đang tranh chấp', step: 0, color: '#A16207', bg: '#FFFBEB' };
+  return { label: status?.startsWith('Cancelled') ? 'Đã hủy' : 'Đang xử lý', step: 0, color: Colors.textSecondary, bg: Colors.cloud1 };
 }
 
 export default function ContractsAndEvidenceScreen() {
@@ -88,6 +94,7 @@ export default function ContractsAndEvidenceScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -99,32 +106,11 @@ export default function ContractsAndEvidenceScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* ─── 1. UNIFIED TOP HEADER ─── */}
-        <View style={styles.topHeader}>
-          <Text style={styles.pageTitle}>Hợp đồng & Bàn giao</Text>
-
-          <View style={styles.topActionsRow}>
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={() => fetchAllData(true)}
-              activeOpacity={0.8}
-              accessibilityLabel="Làm mới"
-            >
-              <MaterialCommunityIcons name="refresh" size={19} color={Colors.navy} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={() => router.push('/notifications')}
-              activeOpacity={0.8}
-              accessibilityLabel="Thông báo"
-            >
-              <MaterialCommunityIcons name="bell-outline" size={19} color={Colors.navy} />
-            </TouchableOpacity>
-          </View>
+        <View style={styles.intro}>
+          <Text style={styles.introTitle}>Mỗi bước đều rõ ràng.</Text>
+          <Text style={styles.introCopy}>Theo dõi tiền ký quỹ, chữ ký, bằng chứng sang tên và giải ngân trong cùng một hồ sơ.</Text>
         </View>
 
-        {/* ─── 2. PILL SEGMENTED CONTROL ─── */}
         <View style={styles.segmentContainer}>
           <TouchableOpacity
             style={[styles.segmentBtn, segment === 'handover' && styles.segmentBtnActive]}
@@ -134,7 +120,7 @@ export default function ContractsAndEvidenceScreen() {
             <MaterialCommunityIcons
               name="file-sign"
               size={15}
-              color={segment === 'handover' ? '#FFFFFF' : '#64748B'}
+              color={segment === 'handover' ? Colors.navy : Colors.textSecondary}
             />
             <Text
               style={[
@@ -142,7 +128,7 @@ export default function ContractsAndEvidenceScreen() {
                 segment === 'handover' && styles.segmentBtnTextActive,
               ]}
             >
-              Hợp đồng ({contracts.length})
+              Giao dịch ({contracts.length})
             </Text>
           </TouchableOpacity>
 
@@ -154,7 +140,7 @@ export default function ContractsAndEvidenceScreen() {
             <MaterialCommunityIcons
               name="scale-balance"
               size={15}
-              color={segment === 'disputes' ? '#FFFFFF' : '#64748B'}
+              color={segment === 'disputes' ? Colors.navy : Colors.textSecondary}
             />
             <Text
               style={[
@@ -162,7 +148,7 @@ export default function ContractsAndEvidenceScreen() {
                 segment === 'disputes' && styles.segmentBtnTextActive,
               ]}
             >
-              Khiếu nại ({disputes.length})
+              Tranh chấp ({disputes.length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -193,33 +179,14 @@ export default function ContractsAndEvidenceScreen() {
               <View style={styles.cardsStack}>
                 {contracts.map((contract) => {
                   const id = contract.id;
-                  const awaitingSign = isTradeAwaitingSignature(contract.status);
+                  const awaitingSign = contract.status === 'PendingSignature';
+                  const pendingEscrow = contract.status === 'PendingEscrow';
                   const isCompleted =
                     contract.status === 'Completed' || contract.status === 'COMPLETED';
                   const primaryRoute = awaitingSign
                     ? `/contract/${id}`
                     : `/handover/${id}`;
-
-                  const statusDot = awaitingSign
-                    ? '#F59E0B'
-                    : isCompleted
-                    ? '#10B981'
-                    : '#4C5FD5';
-                  const statusBg = awaitingSign
-                    ? '#FFFBEB'
-                    : isCompleted
-                    ? '#ECFDF5'
-                    : '#EEF1FA';
-                  const statusColor = awaitingSign
-                    ? '#D97706'
-                    : isCompleted
-                    ? '#059669'
-                    : '#4C5FD5';
-                  const statusLabel = awaitingSign
-                    ? 'Chờ ký OTP'
-                    : isCompleted
-                    ? 'Hoàn tất'
-                    : 'Chờ sang tên';
+                  const stage = getTradeStage(contract.status);
 
                   return (
                     <View key={id} style={styles.contractCard}>
@@ -232,15 +199,15 @@ export default function ContractsAndEvidenceScreen() {
                           <Text style={styles.refCode}>
                             #{contract.tradeTransactionCode || id.slice(0, 8)}
                           </Text>
-                          <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
-                            <View style={[styles.statusDot, { backgroundColor: statusDot }]} />
-                            <Text style={[styles.statusPillText, { color: statusColor }]}>
-                              {statusLabel}
+                          <View style={[styles.statusPill, { backgroundColor: stage.bg }]}>
+                            <View style={[styles.statusDot, { backgroundColor: stage.color }]} />
+                            <Text style={[styles.statusPillText, { color: stage.color }]}>
+                              {stage.label}
                             </Text>
                           </View>
                         </View>
 
-                        {/* Soft Cloud SIM & Escrow Stage */}
+                        {/* Số SIM và khoản bảo chứng */}
                         <View style={styles.simDealStage}>
                           <View style={styles.simIconSquircle}>
                             <MaterialCommunityIcons name="sim" size={20} color="#001743" />
@@ -252,7 +219,7 @@ export default function ContractsAndEvidenceScreen() {
                             </Text>
                           </View>
                           <View style={styles.escrowCol}>
-                            <Text style={styles.escrowLabel}>Tiền ký quỹ</Text>
+                            <Text style={styles.escrowLabel}>Giá trị giao dịch</Text>
                             <Text
                               style={styles.escrowVal}
                               numberOfLines={1}
@@ -286,6 +253,11 @@ export default function ContractsAndEvidenceScreen() {
                             />
                             <Text style={styles.primaryPillBtnText}>Ký hợp đồng bằng OTP</Text>
                           </TouchableOpacity>
+                        ) : pendingEscrow ? (
+                          <TouchableOpacity style={[styles.primaryPillBtn, { flex: 1 }]} onPress={() => router.push(`/handover/${id}`)} activeOpacity={0.88}>
+                            <Text style={styles.primaryPillBtnText}>Theo dõi ký quỹ</Text>
+                            <MaterialCommunityIcons name="arrow-right" size={16} color="#FFFFFF" />
+                          </TouchableOpacity>
                         ) : (
                           <>
                             <TouchableOpacity
@@ -312,7 +284,7 @@ export default function ContractsAndEvidenceScreen() {
                                 color="#FFFFFF"
                               />
                               <Text style={styles.primaryPillBtnText}>
-                                {isCompleted ? 'Xem biên nhận' : 'Cập nhật sang tên'}
+                                {isCompleted ? 'Xem hồ sơ' : 'Theo dõi sang tên'}
                               </Text>
                             </TouchableOpacity>
                           </>
@@ -417,7 +389,7 @@ export default function ContractsAndEvidenceScreen() {
                               size={15}
                               color="#FFFFFF"
                             />
-                            <Text style={styles.primaryPillBtnText}>Bổ sung bằng chứng</Text>
+                              <Text style={styles.primaryPillBtnText}>Xem tranh chấp</Text>
                           </TouchableOpacity>
                         </View>
                       ) : null}
@@ -436,55 +408,32 @@ export default function ContractsAndEvidenceScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F7FB',
+    backgroundColor: Colors.background,
+  },
+  cloudGlow: {
+    position: 'absolute',
+    top: -90,
+    right: -100,
+    width: 330,
+    height: 330,
+    borderRadius: 165,
+    backgroundColor: Colors.cloud2,
+    opacity: 0.7,
   },
   scroll: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 22,
     paddingBottom: 114,
   },
+  intro: { marginBottom: 24 },
+  introTitle: { color: Colors.ink, fontSize: 27, fontWeight: '600', letterSpacing: -1.25, lineHeight: 31 },
+  introCopy: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 8, maxWidth: 310 },
 
-  // 1. Unified Top Header
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 18,
-  },
-  pageTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#001743',
-    letterSpacing: -0.6,
-  },
-  topActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  iconCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 9999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 23, 67, 0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#001743',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-
-  // 2. Pill Segmented Control
   segmentContainer: {
     flexDirection: 'row',
-    backgroundColor: '#EEF1FA',
-    borderRadius: 9999,
-    padding: 4,
-    marginBottom: 18,
+    borderBottomWidth: 1,
+    borderColor: Colors.line,
+    marginBottom: 22,
   },
   segmentBtn: {
     flex: 1,
@@ -492,11 +441,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 10,
-    borderRadius: 9999,
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderColor: 'transparent',
   },
   segmentBtnActive: {
-    backgroundColor: '#001743',
+    borderColor: Colors.navy,
   },
   segmentBtnText: {
     fontSize: 13,
@@ -504,14 +454,14 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   segmentBtnTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+    color: Colors.navy,
+    fontWeight: '700',
   },
 
   // Empty State
   emptyPanel: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.05)',
     paddingVertical: 28,
@@ -558,15 +508,15 @@ const styles = StyleSheet.create({
   },
   contractCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     borderWidth: 1,
     borderColor: 'rgba(0, 23, 67, 0.05)',
     shadowColor: '#001743',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.04,
-    shadowRadius: 14,
-    elevation: 2,
+    shadowOpacity: 0.025,
+    shadowRadius: 10,
+    elevation: 1,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -602,7 +552,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     backgroundColor: '#EEF1FA',
-    borderRadius: 18,
+    borderRadius: 12,
     padding: 13,
   },
   simIconSquircle: {
@@ -656,7 +606,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: '#F1F4FB',
-    borderRadius: 9999,
+    borderRadius: 11,
     minHeight: 42,
     paddingHorizontal: 12,
   },
@@ -672,7 +622,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: '#001743',
-    borderRadius: 9999,
+    borderRadius: 11,
     minHeight: 42,
     paddingHorizontal: 14,
   },
