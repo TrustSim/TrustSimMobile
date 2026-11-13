@@ -1,6 +1,6 @@
 /**
  * ContractTimeline — linear step tracker for contract & SIM transfer flow.
- * Steps: Ký quỹ → Ký OTP → Nộp bằng chứng → Xác nhận và giải ngân
+ * Steps: Ký quỹ → Ký OTP → Chuyển nhượng SIM → Xác nhận và giải ngân
  */
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
@@ -27,7 +27,7 @@ export const CONTRACT_STEPS: ContractStep[] = [
   },
   {
     key: 'PendingTransfer',
-    label: 'Nộp bằng chứng',
+    label: 'Chuyển nhượng SIM',
     sublabel: 'Sang tên tại nhà mạng & chụp biên nhận',
   },
   {

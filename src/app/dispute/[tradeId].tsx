@@ -119,15 +119,14 @@ export default function DisputeEvidenceScreen() {
         reason: fullReason,
       });
 
-      setShowReviewSheet(false);
-
       if (!res.success || !res.data) throw new Error(res.message || 'Không thể gửi khiếu nại.');
+      setShowReviewSheet(false);
       const refCode = res.data.id.slice(0, 8).toUpperCase();
 
       setReceiptData({
         type: 'pending',
         title: 'Đã Gửi Yêu Cầu Khiếu Nại',
-        description: 'Yêu cầu đã được ghi nhận. Bạn có thể theo dõi trạng thái xử lý trong danh sách tranh chấp.',
+        description: 'Yêu cầu đã được ghi nhận. Bộ phận phụ trách sẽ xem xét trên hồ sơ giao dịch.',
         details: [
           {
             label: 'Giao dịch chuyển nhượng',
@@ -139,7 +138,7 @@ export default function DisputeEvidenceScreen() {
         referenceId: `DSP-${refCode}`,
         timestamp: new Date().toISOString(),
         nextSteps: [
-          'Theo dõi trạng thái yêu cầu trong tab Tranh chấp.',
+          'Theo dõi trạng thái yêu cầu ngay trong hồ sơ giao dịch.',
         ],
       });
     } catch (error: any) {
@@ -322,6 +321,7 @@ export default function DisputeEvidenceScreen() {
         onCancel={() => setShowReviewSheet(false)}
         loading={submitting}
       />
+
     </SafeAreaView>
   );
 }

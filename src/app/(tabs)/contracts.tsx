@@ -14,21 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/theme';
 import { ContractTimeline } from '../../components/trust/ContractTimeline';
 import { contractService } from '../../services/contractService';
-import { disputeService } from '../../services/disputeService';
-import type { DisputeTicketDto, TradeTransactionDto } from '../../types';
-
-type ActiveSegment = 'handover' | 'disputes';
-
-function getDisputeStatusMeta(status?: string) {
-  const upper = (status || '').toUpperCase();
-  if (upper.includes('RESOLVED')) {
-    return { label: 'Đã xử lý', dot: '#10B981', text: '#059669', bg: '#ECFDF5' };
-  }
-  if (upper.includes('REJECTED')) {
-    return { label: 'Từ chối', dot: '#E11D48', text: '#E11D48', bg: '#FFF1F2' };
-  }
-  return { label: 'Đang thẩm định', dot: '#4C5FD5', text: '#4C5FD5', bg: '#EEF1FA' };
-}
+import type { TradeTransactionDto } from '../../types';
 
 function getTradeStage(status?: string) {
   if (status === 'PendingEscrow') return { label: 'Chờ ký quỹ', step: 1, color: '#A16207', bg: '#FFFBEB' };
@@ -41,45 +27,28 @@ function getTradeStage(status?: string) {
 
 export default function ContractsAndEvidenceScreen() {
   const router = useRouter();
-  const [segment, setSegment] = useState<ActiveSegment>('handover');
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [contracts, setContracts] = useState<TradeTransactionDto[]>([]);
-  const [disputes, setDisputes] = useState<DisputeTicketDto[]>([]);
 
   const fetchAllData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
 
     try {
-      const [contractsRes, disputesRes] = await Promise.allSettled([
-        contractService.getMyContracts({ pageIndex: 1, pageSize: 20 }),
-        disputeService.getMyDisputes({ pageIndex: 1, pageSize: 20 }),
-      ]);
+      const contractsRes = await contractService.getMyContracts({ pageIndex: 1, pageSize: 20 });
 
       if (
-        contractsRes.status === 'fulfilled' &&
-        contractsRes.value.success &&
-        contractsRes.value.data?.items
+        contractsRes.success &&
+        contractsRes.data?.items
       ) {
-        setContracts(contractsRes.value.data.items);
+        setContracts(contractsRes.data.items);
       } else {
         setContracts([]);
       }
-
-      if (
-        disputesRes.status === 'fulfilled' &&
-        disputesRes.value.success &&
-        disputesRes.value.data?.items
-      ) {
-        setDisputes(disputesRes.value.data.items);
-      } else {
-        setDisputes([]);
-      }
     } catch {
       setContracts([]);
-      setDisputes([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -111,51 +80,8 @@ export default function ContractsAndEvidenceScreen() {
           <Text style={styles.introCopy}>Theo dõi tiền ký quỹ, chữ ký, bằng chứng sang tên và giải ngân trong cùng một hồ sơ.</Text>
         </View>
 
-        <View style={styles.segmentContainer}>
-          <TouchableOpacity
-            style={[styles.segmentBtn, segment === 'handover' && styles.segmentBtnActive]}
-            onPress={() => setSegment('handover')}
-            activeOpacity={0.85}
-          >
-            <MaterialCommunityIcons
-              name="file-sign"
-              size={15}
-              color={segment === 'handover' ? Colors.navy : Colors.textSecondary}
-            />
-            <Text
-              style={[
-                styles.segmentBtnText,
-                segment === 'handover' && styles.segmentBtnTextActive,
-              ]}
-            >
-              Giao dịch ({contracts.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.segmentBtn, segment === 'disputes' && styles.segmentBtnActive]}
-            onPress={() => setSegment('disputes')}
-            activeOpacity={0.85}
-          >
-            <MaterialCommunityIcons
-              name="scale-balance"
-              size={15}
-              color={segment === 'disputes' ? Colors.navy : Colors.textSecondary}
-            />
-            <Text
-              style={[
-                styles.segmentBtnText,
-                segment === 'disputes' && styles.segmentBtnTextActive,
-              ]}
-            >
-              Tranh chấp ({disputes.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* ─── PHÂN MỤC 1: HỢP ĐỒNG & SANG TÊN ─── */}
-        {segment === 'handover' && (
-          <View>
+        <Text style={styles.tradeCount}>Giao dịch của bạn · {contracts.length}</Text>
+        <View>
             {loading && contracts.length === 0 ? (
               <View style={styles.emptyPanel}>
                 <ActivityIndicator size="small" color={Colors.navy} />
@@ -294,110 +220,6 @@ export default function ContractsAndEvidenceScreen() {
               </View>
             )}
           </View>
-        )}
-
-        {/* ─── PHÂN MỤC 2: KHIẾU NẠI ─── */}
-        {segment === 'disputes' && (
-          <View>
-            {loading && disputes.length === 0 ? (
-              <View style={styles.emptyPanel}>
-                <ActivityIndicator size="small" color={Colors.navy} />
-                <Text style={styles.emptyDesc}>Đang tải danh sách khiếu nại...</Text>
-              </View>
-            ) : disputes.length === 0 ? (
-              <View style={styles.emptyPanel}>
-                <View style={styles.emptyIconCircle}>
-                  <MaterialCommunityIcons
-                    name="shield-check-outline"
-                    size={24}
-                    color="#001743"
-                  />
-                </View>
-                <Text style={styles.emptyTitle}>Không có khiếu nại phát sinh</Text>
-                <Text style={styles.emptyDesc}>
-                  Các giao dịch chuyển nhượng của bạn đang diễn ra an toàn.
-                </Text>
-                <TouchableOpacity
-                  style={styles.switchBackPill}
-                  onPress={() => setSegment('handover')}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.switchBackPillText}>Xem danh sách giao dịch</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.cardsStack}>
-                {disputes.map((dsp) => {
-                  const dateStr = dsp.createdDate
-                    ? new Date(dsp.createdDate).toLocaleDateString('vi-VN', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                      })
-                    : '';
-                  const meta = getDisputeStatusMeta(dsp.status);
-
-                  return (
-                    <View key={dsp.id} style={styles.contractCard}>
-                      <View style={styles.cardHeaderRow}>
-                        <Text style={styles.refCode}>
-                          #{dsp.id.slice(0, 8).toUpperCase()}
-                        </Text>
-                        <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
-                          <View style={[styles.statusDot, { backgroundColor: meta.dot }]} />
-                          <Text style={[styles.statusPillText, { color: meta.text }]}>
-                            {meta.label}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <Text style={styles.disputeReasonText}>{dsp.reason}</Text>
-                      {dateStr ? (
-                        <Text style={styles.disputeDateText}>Ngày gửi: {dateStr}</Text>
-                      ) : null}
-
-                      {dsp.adminResolutionNotes ? (
-                        <View style={styles.resolutionBox}>
-                          <Text style={styles.resolutionLabel}>Kết luận thẩm định:</Text>
-                          <Text style={styles.resolutionText}>{dsp.adminResolutionNotes}</Text>
-                        </View>
-                      ) : null}
-
-                      {dsp.tradeTransactionId ? (
-                        <View style={[styles.actionRow, { marginTop: 14 }]}>
-                          <TouchableOpacity
-                            style={styles.secondaryPillBtn}
-                            onPress={() => router.push(`/handover/${dsp.tradeTransactionId}`)}
-                            activeOpacity={0.8}
-                          >
-                            <MaterialCommunityIcons
-                              name="file-eye-outline"
-                              size={15}
-                              color="#001743"
-                            />
-                            <Text style={styles.secondaryPillBtnText}>Tiến trình</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.primaryPillBtn}
-                            onPress={() => router.push(`/dispute/${dsp.tradeTransactionId}`)}
-                            activeOpacity={0.85}
-                          >
-                            <MaterialCommunityIcons
-                              name="camera-plus-outline"
-                              size={15}
-                              color="#FFFFFF"
-                            />
-                              <Text style={styles.primaryPillBtnText}>Xem tranh chấp</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -426,6 +248,7 @@ const styles = StyleSheet.create({
   intro: { marginBottom: 24 },
   introTitle: { color: Colors.ink, fontSize: 27, fontWeight: '600', letterSpacing: -1.25, lineHeight: 31 },
   introCopy: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 8, maxWidth: 310 },
+  tradeCount: { color: Colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 12 },
 
   segmentContainer: {
     flexDirection: 'row',

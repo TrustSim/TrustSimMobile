@@ -455,7 +455,7 @@ export default function SimHandoverScreen() {
           </View>
         </View>
 
-        {/* BƯỚC 1: Chụp ảnh bằng chứng sang tên tại nhà mạng */}
+        {/* BƯỚC 1: Nộp biên nhận chuyển nhượng SIM tại nhà mạng */}
         {progress?.canSubmitProof && <View style={styles.checklistCard}>
           <View style={styles.stepPillRow}>
             <View style={styles.stepBadge}>
@@ -467,7 +467,7 @@ export default function SimHandoverScreen() {
             <Text style={styles.checklistTitle}>CHỤP BIÊN NHẬN SANG TÊN NHÀ MẠNG</Text>
           </View>
           <Text style={styles.checklistSubtitle}>
-            Bên bán cần cung cấp hình ảnh rõ nét để làm căn cứ giải ngân tiền ký quỹ:
+            Bên bán tải biên nhận chuyển nhượng rõ nét để làm căn cứ kiểm tra hồ sơ và giải ngân tiền ký quỹ:
           </Text>
 
           <View style={styles.checkItem}>
@@ -498,7 +498,7 @@ export default function SimHandoverScreen() {
             </Text>
           </View>
 
-          {/* Nút chụp ảnh bằng chứng sang tên */}
+          {/* Nút tải/chụp biên nhận chuyển nhượng */}
           <TouchableOpacity
             style={styles.captureCtaBtn}
             onPress={openProofCamera}
@@ -509,7 +509,7 @@ export default function SimHandoverScreen() {
           >
             <MaterialCommunityIcons name="camera-plus" size={20} color="#fff" />
             <Text style={styles.captureCtaText}>
-              {submittingProof ? 'Đang tải bằng chứng...' : 'Chụp Ảnh Bằng Chứng Sang Tên SIM'}
+              {submittingProof ? 'Đang tải biên nhận...' : 'Tải Biên Nhận Chuyển Nhượng SIM'}
             </Text>
           </TouchableOpacity>
         </View>}
@@ -560,35 +560,17 @@ export default function SimHandoverScreen() {
           </TouchableOpacity>
         </View>}
 
-        {/* BƯỚC CON TRONG QUÁ TRÌNH CHUYỂN NHƯỢNG: Báo cáo sự cố / Chụp bằng chứng khiếu nại */}
-        <View style={styles.disputeSubStepCard}>
-          <View style={styles.stepPillRow}>
-            <View style={styles.disputeStepBadge}>
-              <MaterialCommunityIcons name="shield-alert-outline" size={13} color={Colors.danger} />
-              <Text style={styles.disputeStepBadgeText}>
-                BƯỚC XỬ LÝ SỰ CỐ TRONG QUÁ TRÌNH CHUYỂN NHƯỢNG
-              </Text>
-            </View>
-          </View>
-          <Text style={styles.disputeSubStepTitle}>
-            Phát sinh sự cố khi sang tên SIM #{displaySimNumber}?
-          </Text>
-          <Text style={styles.disputeSubStepDesc}>
-            Nếu bên bán chậm trễ ra điểm giao dịch, SIM bị từ chối sang tên do nợ cước/vướng cam kết hoặc không đúng mô tả, hãy chụp bằng chứng khiếu nại ngay tại bước này để hệ thống đóng băng khoản tiền ký quỹ ({escrowAmount.toLocaleString('vi-VN')} ₫).
-          </Text>
-          <TouchableOpacity
-            style={styles.disputeSubStepBtn}
-            onPress={() => router.push(`/dispute/${progress?.tradeId || tradeId}`)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Chụp bằng chứng khiếu nại cho giao dịch này"
-          >
-            <MaterialCommunityIcons name="camera-plus-outline" size={18} color={Colors.danger} />
-            <Text style={styles.disputeSubStepBtnText}>
-              Chụp Bằng Chứng Khiếu Nại & Khóa Giải Ngân
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={styles.disputeQuickAction}
+          onPress={() => router.push(`/dispute/${progress?.tradeId || tradeId}`)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Báo cáo bất thường cho giao dịch này"
+        >
+          <View style={styles.disputeQuickIcon}><MaterialCommunityIcons name="shield-alert-outline" size={18} color={Colors.danger} /></View>
+          <View style={{ flex: 1 }}><Text style={styles.disputeQuickTitle}>Gặp bất thường?</Text><Text style={styles.disputeQuickCopy}>Gửi khiếu nại cho giao dịch này</Text></View>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={Colors.textMuted} />
+        </TouchableOpacity>
       </ScrollView>
 
       {/* Modal máy ảnh căn khung hình */}
@@ -1007,6 +989,35 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Colors.danger,
+  },
+  disputeQuickAction: {
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+    padding: Spacing.md,
+  },
+  disputeQuickIcon: {
+    alignItems: 'center',
+    backgroundColor: Colors.dangerLight,
+    borderRadius: BorderRadius.sm,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  disputeQuickTitle: {
+    color: Colors.navy,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  disputeQuickCopy: {
+    color: Colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
   },
   cameraBackdrop: {
     flex: 1,

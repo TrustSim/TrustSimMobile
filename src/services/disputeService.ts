@@ -30,5 +30,6 @@ export const disputeService = {
     const res = await apiClient.post<ApiResponse<DisputeTicketDto>>('/disputes', payload);
     return res.data;
   },
+
 };
 
