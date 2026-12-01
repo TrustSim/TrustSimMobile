@@ -28,6 +28,14 @@
     "plugins": [
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "TrustSim cần truy cập ảnh để bạn chọn giấy tờ chuyển nhượng và nhận SIM.",
+          "cameraPermission": "TrustSim cần camera để chụp giấy tờ chuyển nhượng và nhận SIM.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#1E3A8A",

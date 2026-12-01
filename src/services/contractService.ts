@@ -11,6 +11,25 @@ import {
 } from '../types';
 
 export const contractService = {
+  async smartCaStatus(): Promise<ApiResponse<{ hasSmartCaCertificate: boolean; activeCertificate: { serviceName: string } | null }>> {
+    const res = await apiClient.get('/users/me/smartca-status');
+    return res.data;
+  },
+
+  async initiateSmartCaSign(tradeId: string): Promise<ApiResponse<{ tranCode: string; deepLinkUrl: string; expiredInSeconds?: number; isCompletedImmediately: boolean }>> {
+    const res = await apiClient.post(`/contracts/${tradeId}/smartca/sign`, {});
+    return res.data;
+  },
+
+  async getPendingSmartCaSign(tradeId: string): Promise<ApiResponse<{ tranCode: string; deepLinkUrl: string; expiredInSeconds?: number; isCompletedImmediately: boolean } | null>> {
+    const res = await apiClient.get(`/contracts/${tradeId}/smartca/pending`);
+    return res.data;
+  },
+
+  async checkSmartCaSign(tradeId: string, tranCode: string): Promise<ApiResponse<ContractSignResultDto>> {
+    const res = await apiClient.post(`/contracts/${tradeId}/smartca/sign/${encodeURIComponent(tranCode)}/check`, {});
+    return res.data;
+  },
   // Get current user's trade transactions / contracts
   async getMyContracts(filter?: {
     pageIndex?: number;

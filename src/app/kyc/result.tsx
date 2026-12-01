@@ -1,20 +1,39 @@
-import React, { useCallback } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { VerificationStatusBadge } from '../../components/trust/VerificationStatusBadge';
+import { useAuth } from '../../context/AuthContext';
+import { kycService } from '../../services/kycService';
+import type { KycStatusDto } from '../../types';
 import { BorderRadius, Colors, Shadows, Spacing } from '../../constants/theme';
 
 export default function KycResultScreen() {
   const router = useRouter();
-  const { fullName, identityNumber, score, status } = useLocalSearchParams<{
-    fullName: string;
-    identityNumber: string;
-    score: string;
-    status: string;
-  }>();
+  const { user } = useAuth();
+  const [result, setResult] = useState<KycStatusDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const status = String(result?.verificationStatus ?? '').toUpperCase();
+  const verified = status === 'VERIFIED' || status === '1';
+  const rejected = status === 'REJECTED' || status === '2';
+  const expired = status === 'EXPIRED' || status === '3' || (!!result?.reviewExpiresAt && !result.userConfirmedAt && Date.parse(result.reviewExpiresAt) <= Date.now());
+  const draft = !!result?.reviewExpiresAt && !result.userConfirmedAt;
+  const fullName = result?.reviewedData?.fullName || result?.fullName;
+  const identityNumber = result?.reviewedData?.identityNumber || result?.identityNumber;
+  const title = verified ? 'Đã xác thực danh tính' : rejected ? 'Hồ sơ chưa được chấp nhận' : expired ? 'Hồ sơ đã hết hạn' : draft ? 'Bạn chưa gửi xác nhận' : 'Hồ sơ đang chờ đối soát';
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setLoading(true); setError(''); setResult(null);
+    kycService.getKycStatus().then(response => {
+      if (!response.success || !response.data) throw new Error('Không tải được trạng thái hồ sơ.');
+      if (active) setResult(response.data);
+    }).catch(() => { if (active) setError('Không tải được trạng thái. Vui lòng quay lại hồ sơ để kiểm tra.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user?.userId]));
 
   useFocusEffect(
     useCallback(() => {
@@ -27,23 +46,25 @@ export default function KycResultScreen() {
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             {/* Success Icon */}
             <View style={styles.celebrationCircle}>
-              <MaterialCommunityIcons name="shield-check" size={56} color="#fff" />
+              <MaterialCommunityIcons name={verified ? "shield-check" : "clock-outline"} size={56} color="#fff" />
             </View>
 
-            <Text style={styles.title}>Xác Minh Danh Tính Thành Công</Text>
+            <Text style={styles.title}>{loading ? "Đang kiểm tra trạng thái…" : error ? "Chưa kiểm tra được trạng thái" : title}</Text>
+            {loading && <ActivityIndicator color={Colors.navy} />}
+            {!!error && <Text accessibilityRole="alert" style={styles.subtitle}>{error}</Text>}
             <Text style={styles.subtitle}>
-              Thông tin Căn cước công dân và hình ảnh chân dung đã được đối chiếu trùng khớp.
+              {verified ? "Thông tin định danh đã được xác minh." : rejected ? result?.rejectionReason || "Vui lòng kiểm tra và nộp lại giấy tờ." : "Thông tin định danh chỉ được cập nhật sau khi hồ sơ được duyệt."}
             </Text>
 
         <VerificationStatusBadge
-              status="verified"
-              label="ĐÃ XÁC THỰC CHÍNH CHỦ"
+              status={verified ? "verified" : rejected ? "rejected" : "pending"}
+              label={verified ? "Đã xác thực" : rejected ? "Chưa được chấp nhận" : "Chưa hoàn tất xác minh"}
               style={styles.badge}
             />
 
               {/* Thẻ chi tiết thông tin trích xuất */}
               <View style={styles.infoCard}>
-                <Text style={styles.cardHeader}>THÔNG TIN XÁC THỰC CĂN CƯỚC</Text>
+                <Text style={styles.cardHeader}>Thông tin đã gửi</Text>
 
                 <View style={styles.infoRow}>
                   <Text style={styles.infoLabel}>Họ và tên:</Text>
@@ -61,22 +82,16 @@ export default function KycResultScreen() {
 
                 <View style={styles.divider} />
 
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Độ tương đồng khuôn mặt:</Text>
-                  <Text style={[styles.infoValBold, { color: Colors.success }]}>
-                    {score ? `${parseFloat(score).toFixed(1)}% (Rất tốt)` : 'Đạt yêu cầu'}
-                  </Text>
-                </View>
           </View>
 
             {/* Thẻ thông báo tài khoản sẵn sàng */}
             <View style={styles.pkiCard}>
               <View style={styles.pkiHeader}>
                 <MaterialCommunityIcons name="check-decagram" size={20} color={Colors.success} />
-                <Text style={styles.pkiTitle}>Tài Khoản Đã Sẵn Sàng Giao Dịch</Text>
+                <Text style={styles.pkiTitle}>Trạng thái hồ sơ & chữ ký số</Text>
               </View>
               <Text style={styles.pkiDesc}>
-                Chứng thư số cá nhân và phương thức bảo mật tài khoản đã được kích hoạt thành công. Bạn đã có thể ký hợp đồng chuyển nhượng SIM an toàn trên hệ thống.
+                Định danh và chứng thư ký số là hai bước riêng. Khi ký hợp đồng, hệ thống sẽ kiểm tra trạng thái VNPT SmartCA của bạn.
               </Text>
         </View>
 
@@ -116,7 +131,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: Colors.success,
+    backgroundColor: Colors.navy,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.lg,

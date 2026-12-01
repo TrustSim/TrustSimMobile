@@ -6,6 +6,18 @@ import {
 } from '../types';
 
 export const transferService = {
+  async submitBatch(tradeId: string, images: { uri: string; fileName?: string | null; mimeType?: string | null }[], proofType: 'SELLER_HANDOVER' | 'BUYER_RECEIPT', description: string, idempotencyKey: string, onProgress?: (value: number) => void): Promise<ApiResponse<SimTransferProgressDto>> {
+    const form = new FormData();
+    images.forEach((image, index) => form.append('Files', { uri: image.uri, name: image.fileName || `ho-so-${index}.jpg`, type: image.mimeType || 'image/jpeg' } as any));
+    form.append('ProofType', proofType);
+    form.append('Description', description);
+    form.append('IdempotencyKey', idempotencyKey);
+    const response = await apiClient.post<ApiResponse<SimTransferProgressDto>>(`/simtransfers/${tradeId}/proofs`, form, { timeout: 120000, onUploadProgress: event => { if (event.total) onProgress?.(Math.round(event.loaded * 100 / event.total)); } });
+    return response.data;
+  },
+  async withdrawProof(id: string): Promise<ApiResponse<SimTransferProgressDto>> {
+    return (await apiClient.post<ApiResponse<SimTransferProgressDto>>(`/simtransfers/proofs/${id}/withdraw`, {})).data;
+  },
   // Check progress of SIM handover and Escrow lock status
   async getProgress(tradeId: string): Promise<ApiResponse<SimTransferProgressDto>> {
     const res = await apiClient.get<ApiResponse<SimTransferProgressDto>>(`/simtransfers/${tradeId}`);

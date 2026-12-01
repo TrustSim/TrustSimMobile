@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { kycStore } from '../services/kycStore';
 import { Config } from '../constants/Config';
 import { apiClient, setOnSessionExpired } from '../services/apiClient';
 import { authService } from '../services/authService';
@@ -203,6 +204,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = React.useCallback(async () => {
+    kycStore.clear();
     setUser(null);
     setProfile(null);
     setWallet(null);

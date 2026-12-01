@@ -43,6 +43,7 @@ interface NotificationVisual {
 
 function getNotificationVisual(type: NotificationType): NotificationVisual {
   const upper = (type || '').toUpperCase();
+  if (upper === 'AUCTION_MATCHED' || upper === '26') return { icon: 'bell-outline', color: Colors.blue, bgColor: Colors.blueSoft, badgeLabel: 'Gợi ý phù hợp' };
 
   if (upper.includes('WALLET') || upper.includes('TOPUP') || upper.includes('WITHDRAWAL')) {
     return {
@@ -211,7 +212,12 @@ export default function NotificationsScreen() {
 
   const handleNavigateFromNotification = (item: NotificationDto) => {
     setSelectedNotification(null);
+    if (item.referenceType?.toLowerCase() === 'auction' && item.referenceId) {
+      router.push(`/auctions/${item.referenceId}` as never); return;
+    }
 
+    const disputeMatch = item.actionUrl?.match(/\/disputes\/([0-9a-f-]{36})/i);
+    if (disputeMatch) { router.push(`/disputes/${disputeMatch[1]}` as never); return; }
     const tradeId = getTradeReferenceId(item);
     if (tradeId) {
       router.push({ pathname: '/trades/[tradeId]', params: { tradeId } } as any);

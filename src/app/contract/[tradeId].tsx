@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BiometricPromptModal } from '../../components/BiometricPromptModal';
@@ -39,19 +40,11 @@ export default function ContractPreviewScreen() {
   const [openingChat, setOpeningChat] = useState(false);
   const signedThisSessionRef = React.useRef(false);
 
-  // OTP states (inline & modal)
-  const [showOtpModal, setShowOtpModal] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpCooldown, setOtpCooldown] = useState(0);
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [otpSentMessage, setOtpSentMessage] = useState<string | null>(null);
+  const [smartCaStatus, setSmartCaStatus] = useState<{ hasSmartCaCertificate: boolean; activeCertificate: { serviceName: string } | null } | null>(null);
+  const [smartCaTranCode, setSmartCaTranCode] = useState<string | null>(null);
+  const [smartCaLink, setSmartCaLink] = useState<string | null>(null);
   const [signingLoading, setSigningLoading] = useState(false);
-  const [otpError, setOtpError] = useState<string | null>(null);
-
-  // Handwritten & Biometric state
-  const [handwrittenSig, setHandwrittenSig] = useState<string | null>(null);
-  const [showSignaturePad, setShowSignaturePad] = useState(false);
-  const [showBiometrics, setShowBiometrics] = useState(false);
+  const [signingError, setSigningError] = useState<string | null>(null);
 
   // Modal xem toàn bộ điều khoản văn bản
   const [showFullTermsModal, setShowFullTermsModal] = useState(false);
@@ -109,91 +102,132 @@ export default function ContractPreviewScreen() {
     return () => clearInterval(timer);
   }, [contract, tradeId, fetchContract, router]));
 
-  useEffect(() => {
-    if (otpCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setOtpCooldown((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [otpCooldown]);
+  const pendingStorageKey = React.useMemo(() => {
+    const id = (contract?.tradeId || tradeId || '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    return id ? `smartca_pending_${id}` : null;
+  }, [contract?.tradeId, tradeId]);
 
-  const handleRequestOtp = async () => {
-    const targetId = contract?.tradeId || tradeId || '';
-    if (!targetId || sendingOtp || otpCooldown > 0) return;
-
-    setSendingOtp(true);
-    setOtpError(null);
+  const persistPendingSmartCa = useCallback(async (tranCode: string | null, deepLinkUrl: string | null, expiredInSeconds = 300) => {
+    if (!pendingStorageKey) return;
     try {
-      const res = await contractService.sendOtp(targetId);
-      const cooldown = res.data?.cooldownSeconds || 60;
-      setOtpCooldown(cooldown);
-      setOtpSentMessage(
-        res.data?.message ||
-        res.message ||
-        `Đã gửi mã OTP 6 chữ số tới email ${res.data?.email || user?.email || 'đăng ký'}.`
+      if (!tranCode) {
+        await SecureStore.deleteItemAsync(pendingStorageKey);
+        return;
+      }
+      const expiresAt = Date.now() + Math.max(30, expiredInSeconds) * 1000;
+      await SecureStore.setItemAsync(
+        pendingStorageKey,
+        JSON.stringify({ tranCode, deepLinkUrl, expiresAt })
       );
-    } catch (err: any) {
-      setOtpError(extractErrorMessage(err));
-    } finally {
-      setSendingOtp(false);
+    } catch {
+      // Ignore secure storage error on unsupported environments
     }
-  };
+  }, [pendingStorageKey]);
 
-  const handleStartSignModal = async () => {
-    setShowOtpModal(true);
-    setOtpError(null);
-    if (otpCooldown <= 0) {
-      await handleRequestOtp();
-    }
-  };
+  useEffect(() => {
+    void contractService.smartCaStatus().then(res => setSmartCaStatus(res.data ?? null)).catch(() => setSmartCaStatus(null));
+  }, []);
 
-  const handleConfirmSign = async (authMethod: 'OTP' | 'BIOMETRIC' = 'OTP') => {
-    const cleanOtp = otpCode.replace(/[^0-9]/g, '');
-    if (cleanOtp.length !== 6) {
-      setOtpError('Vui lòng nhập đủ 6 chữ số mã OTP nhận qua Email.');
+  useEffect(() => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId) return;
+    const isContractDone = Boolean(
+      contract?.isFullySigned ||
+      contract?.contractStatus === 'FULLY_SIGNED' ||
+      (contract?.buyerSigned && contract?.sellerSigned)
+    );
+    if (isContractDone) {
+      setSmartCaTranCode(null);
+      setSmartCaLink(null);
+      void persistPendingSmartCa(null, null);
       return;
     }
 
-    setOtpError(null);
-    setSigningLoading(true);
-    try {
-      const targetId = contract?.tradeId || tradeId || '';
-      const res = await contractService.sign(
-        targetId,
-        cleanOtp,
-        handwrittenSig || undefined,
-        handwrittenSig ? 'BIOMETRIC_AND_OTP' : authMethod
-      );
-
-      setShowOtpModal(false);
-      setShowBiometrics(false);
-
-      if (res.success) {
-        signedThisSessionRef.current = true;
-        setOtpCode('');
-        await Promise.allSettled([fetchContract(true), refreshWallet()]);
-
-        const fullySignedNow = Boolean(
-          res.data?.isFullySigned || res.data?.contractStatus === 'FULLY_SIGNED'
-        );
-
-        if (fullySignedNow) {
-          signedThisSessionRef.current = false;
-          router.replace(`/handover/${targetId}`);
-        } else {
-          Alert.alert(
-            'Đã Ghi Nhận Chữ Ký OTP Của Bạn',
-            res.data?.message ||
-            'Chữ ký điện tử bằng OTP của bạn đã được lưu hợp lệ. Hợp đồng đang chờ đối phương ký xác nhận để chuyển sang bước chụp bằng chứng bàn giao.'
-          );
+    let cancelled = false;
+    (async () => {
+      if (pendingStorageKey) {
+        try {
+          const raw = await SecureStore.getItemAsync(pendingStorageKey);
+          if (!cancelled && raw) {
+            const saved = JSON.parse(raw) as { tranCode?: string; deepLinkUrl?: string; expiresAt?: number };
+            if (saved.tranCode && saved.expiresAt && saved.expiresAt > Date.now()) {
+              setSmartCaTranCode(saved.tranCode);
+              setSmartCaLink(saved.deepLinkUrl || `vnptsmartca://sign?tranCode=${saved.tranCode}`);
+            } else {
+              await SecureStore.deleteItemAsync(pendingStorageKey);
+            }
+          }
+        } catch {
+          // Ignore malformed entry
         }
-      } else {
-        throw new Error(res.message || 'Ký số thất bại');
       }
-    } catch (err: any) {
-      const errMsg = extractErrorMessage(err);
-      setOtpError(errMsg);
-      Alert.alert('Chưa thể ký hợp đồng', errMsg);
+
+      try {
+        const serverRes = await contractService.getPendingSmartCaSign(targetId);
+        if (cancelled) return;
+        const pending = serverRes.data;
+        if (pending && pending.tranCode && !pending.isCompletedImmediately) {
+          setSmartCaTranCode(pending.tranCode);
+          setSmartCaLink(pending.deepLinkUrl);
+          await persistPendingSmartCa(pending.tranCode, pending.deepLinkUrl, pending.expiredInSeconds ?? 300);
+        } else {
+          setSmartCaTranCode(null);
+          setSmartCaLink(null);
+          await persistPendingSmartCa(null, null);
+        }
+      } catch {
+        // Keep local restored pending state if offline/transient error
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [contract?.tradeId, contract?.isFullySigned, contract?.contractStatus, contract?.buyerSigned, contract?.sellerSigned, tradeId, pendingStorageKey, persistPendingSmartCa]);
+
+  const handleStartSmartCa = async () => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId || signingLoading) return;
+    setSigningLoading(true);
+    setSigningError(null);
+    try {
+      const status = await contractService.smartCaStatus();
+      setSmartCaStatus(status.data ?? null);
+      if (!status.data?.hasSmartCaCertificate) throw new Error('Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.');
+      const res = await contractService.initiateSmartCaSign(targetId);
+      if (!res.data) throw new Error(res.message || 'Không thể gửi yêu cầu ký.');
+      if (res.data.isCompletedImmediately) {
+        setSmartCaTranCode(null);
+        setSmartCaLink(null);
+        await persistPendingSmartCa(null, null);
+        await fetchContract(true);
+      } else {
+        setSmartCaTranCode(res.data.tranCode);
+        setSmartCaLink(res.data.deepLinkUrl);
+        await persistPendingSmartCa(res.data.tranCode, res.data.deepLinkUrl, res.data.expiredInSeconds ?? 300);
+        if (res.data.deepLinkUrl) await Linking.openURL(res.data.deepLinkUrl);
+      }
+    } catch (err) {
+      setSigningError(extractErrorMessage(err));
+    } finally {
+      setSigningLoading(false);
+    }
+  };
+
+  const handleCheckSmartCa = async () => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId || !smartCaTranCode || signingLoading) return;
+    setSigningLoading(true);
+    setSigningError(null);
+    try {
+      const res = await contractService.checkSmartCaSign(targetId, smartCaTranCode);
+      if (!res.success) throw new Error(res.message || 'SmartCA chưa xác nhận chữ ký.');
+      setSmartCaTranCode(null);
+      setSmartCaLink(null);
+      await persistPendingSmartCa(null, null);
+      signedThisSessionRef.current = true;
+      await Promise.allSettled([fetchContract(true), refreshWallet()]);
+      if (res.data?.isFullySigned) router.replace(`/handover/${targetId}`);
+    } catch (err) {
+      setSigningError(extractErrorMessage(err));
     } finally {
       setSigningLoading(false);
     }
@@ -322,7 +356,7 @@ export default function ContractPreviewScreen() {
                   ? 'Đã ký đủ 2 bên'
                   : hasCurrentUserSigned
                     ? 'Chờ đối phương ký'
-                    : 'Chờ bạn ký OTP'
+                    : 'Chờ bạn ký SmartCA'
               }
             />
           </View>
@@ -363,13 +397,13 @@ export default function ContractPreviewScreen() {
               {contract?.sellerSigned ? (
                 <View style={styles.signedTag}>
                   <MaterialCommunityIcons name="check-circle" size={14} color={Colors.success} />
-                  <Text style={styles.signedTagText}>Đã ký OTP</Text>
+                  <Text style={styles.signedTagText}>Đã ký</Text>
                 </View>
               ) : (
                 <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
                   <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
                   <Text style={[styles.signedTagText, { color: Colors.warning }]}>
-                    {isSeller ? 'Chờ bạn ký OTP' : 'Chưa ký'}
+                    {isSeller ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
                   </Text>
                 </View>
               )}
@@ -395,13 +429,13 @@ export default function ContractPreviewScreen() {
               {contract?.buyerSigned ? (
                 <View style={styles.signedTag}>
                   <MaterialCommunityIcons name="check-circle" size={14} color={Colors.success} />
-                  <Text style={styles.signedTagText}>Đã ký OTP</Text>
+                  <Text style={styles.signedTagText}>Đã ký</Text>
                 </View>
               ) : (
                 <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
                   <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
                   <Text style={[styles.signedTagText, { color: Colors.warning }]}>
-                    {isBuyer ? 'Chờ bạn ký OTP' : 'Chưa ký'}
+                    {isBuyer ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
                   </Text>
                 </View>
               )}
@@ -423,108 +457,22 @@ export default function ContractPreviewScreen() {
           <MaterialCommunityIcons name="chevron-right" size={18} color={Colors.blue} />
         </TouchableOpacity>
 
-        {/* KHỐI KÝ HỢP ĐỒNG BẰNG OTP TRỰC TIẾP (Đồng bộ với Web Frontend) */}
         {canCurrentUserSign && (
           <View style={styles.otpSignPanel}>
-            <View style={styles.stepPillRow}>
-              <View style={styles.stepPill}>
-                <MaterialCommunityIcons name="shield-key-outline" size={13} color={Colors.blue} />
-                <Text style={styles.stepPillText}>BƯỚC HIỆN TẠI · KÝ HỢP ĐỒNG BẰNG OTP</Text>
-              </View>
-            </View>
-
-            <Text style={styles.otpPanelTitle}>Đọc và ký xác nhận hợp đồng bằng mã OTP</Text>
-            <Text style={styles.otpPanelDesc}>
-              Mã xác thực 6 chữ số sẽ được gửi tới email <Text style={{ fontWeight: '700', color: Colors.navy }}>{user?.email || 'đăng ký'}</Text>. Sau khi cả Bên Mua và Bên Bán ký OTP, hệ thống sẽ niêm phong hợp đồng PAdES và mở khóa bước Chụp bằng chứng sang tên SIM.
-            </Text>
-
-            {otpSentMessage && !otpError && (
-              <View style={styles.otpSuccessBanner}>
-                <MaterialCommunityIcons name="check-circle-outline" size={15} color={Colors.success} />
-                <Text style={styles.otpSuccessText}>{otpSentMessage}</Text>
-              </View>
+            <Text style={styles.otpPanelTitle}>Ký hợp đồng qua VNPT SmartCA</Text>
+            <Text style={styles.otpPanelDesc}>Xác nhận yêu cầu trên ứng dụng SmartCA. Hợp đồng chỉ ghi nhận sau khi máy chủ kiểm tra kết quả ký.</Text>
+            <Text style={styles.otpPanelDesc}>{smartCaStatus?.hasSmartCaCertificate ? `Chứng thư: ${smartCaStatus.activeCertificate?.serviceName || 'VNPT SmartCA'}` : 'Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.'}</Text>
+            {signingError ? <Text style={styles.modalErrorText}>{signingError}</Text> : null}
+            {!smartCaTranCode ? (
+              <TouchableOpacity style={styles.primaryActionBtn} disabled={!smartCaStatus?.hasSmartCaCertificate || signingLoading} onPress={handleStartSmartCa}>
+                <Text style={styles.primaryActionText}>{signingLoading ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu ký SmartCA'}</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => smartCaLink && Linking.openURL(smartCaLink)}><Text style={styles.secondaryActionText}>Mở ứng dụng SmartCA</Text></TouchableOpacity>
+                <TouchableOpacity style={styles.primaryActionBtn} disabled={signingLoading} onPress={handleCheckSmartCa}><Text style={styles.primaryActionText}>Kiểm tra kết quả ký</Text></TouchableOpacity>
+              </>
             )}
-
-            {otpError && (
-              <View style={styles.modalError}>
-                <MaterialCommunityIcons name="alert-circle-outline" size={15} color={Colors.danger} />
-                <Text style={styles.modalErrorText}>{otpError}</Text>
-              </View>
-            )}
-
-            <View style={styles.inlineOtpRow}>
-              <TextInput
-                style={styles.inlineOtpInput}
-                value={otpCode}
-                onChangeText={(val) => {
-                  setOtpCode(val.replace(/[^0-9]/g, '').slice(0, 6));
-                  if (otpError) setOtpError(null);
-                }}
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholder="Nhập 6 số OTP"
-                placeholderTextColor={Colors.textMuted}
-              />
-
-              <TouchableOpacity
-                style={[
-                  styles.sendOtpBtn,
-                  (sendingOtp || otpCooldown > 0) && styles.sendOtpBtnDisabled,
-                ]}
-                onPress={handleRequestOtp}
-                disabled={sendingOtp || otpCooldown > 0}
-                activeOpacity={0.8}
-              >
-                {sendingOtp ? (
-                  <ActivityIndicator size="small" color={Colors.blue} />
-                ) : (
-                  <MaterialCommunityIcons name="email-fast-outline" size={16} color={Colors.blue} />
-                )}
-                <Text style={styles.sendOtpBtnText}>
-                  {otpCooldown > 0 ? `Gửi lại (${otpCooldown}s)` : 'Nhận mã OTP'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.primaryActionBtn,
-                (signingLoading || otpCode.length !== 6) && styles.modalBtnDisabled,
-              ]}
-              onPress={() => handleConfirmSign('OTP')}
-              disabled={signingLoading || otpCode.length !== 6}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Ký xác nhận hợp đồng bằng mã OTP"
-            >
-              <MaterialCommunityIcons name="file-sign" size={20} color="#fff" />
-              <Text style={styles.primaryActionText}>
-                {signingLoading ? 'Đang xác thực chữ ký OTP...' : 'Ký Xác Nhận Hợp Đồng (OTP)'}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Tùy chọn nâng cao: Vẽ chữ ký tay hoặc Sinh trắc học */}
-            <View style={styles.advancedRow}>
-              <TouchableOpacity
-                style={styles.advancedBtn}
-                onPress={() => setShowSignaturePad(true)}
-                activeOpacity={0.7}
-              >
-                <MaterialCommunityIcons name="draw" size={16} color={Colors.navy} />
-                <Text style={styles.advancedBtnText}>
-                  {handwrittenSig ? 'Đã đính kèm chữ ký tay' : 'Đính kèm chữ ký tay'}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.advancedBtn}
-                onPress={() => setShowBiometrics(true)}
-                activeOpacity={0.7}
-              >
-                <MaterialCommunityIcons name="fingerprint" size={16} color={Colors.navy} />
-                <Text style={styles.advancedBtnText}>Vân tay / FaceID</Text>
-              </TouchableOpacity>
-            </View>
           </View>
         )}
 
@@ -535,10 +483,10 @@ export default function ContractPreviewScreen() {
               <MaterialCommunityIcons name="clock-check-outline" size={22} color={Colors.blue} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.waitingTitle}>
-                  Chữ ký OTP của bạn đã được ghi nhận
+                  Chữ ký SmartCA của bạn đã được ghi nhận
                 </Text>
                 <Text style={styles.waitingDesc}>
-                  Đang chờ {isBuyer ? 'Bên Bán' : 'Bên Mua'} hoàn tất ký hợp đồng bằng OTP. Bước chụp bằng chứng sang tên tại nhà mạng sẽ tự động mở khóa ngay sau khi cả 2 bên ký đủ.
+                  Đang chờ {isBuyer ? 'Bên Bán' : 'Bên Mua'} hoàn tất ký hợp đồng qua SmartCA. Bước chụp bằng chứng sang tên tại nhà mạng sẽ tự động mở khóa ngay sau khi cả 2 bên ký đủ.
                 </Text>
               </View>
             </View>
@@ -568,7 +516,7 @@ export default function ContractPreviewScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.certTitle}>Hợp đồng đã ký đủ 2 bên & có hiệu lực pháp lý</Text>
                 <Text style={styles.certDesc}>
-                  Văn bản đã được ký điện tử OTP và niêm phong PAdES an toàn. Bây giờ hai bên có thể tiến hành sang tên SIM tại nhà mạng và chụp ảnh biên nhận bàn giao.
+                  Văn bản đã được ký qua SmartCA và niêm phong PAdES. Bây giờ hai bên có thể tiến hành sang tên SIM tại nhà mạng và chụp ảnh biên nhận bàn giao.
                 </Text>
               </View>
             </View>
@@ -632,86 +580,6 @@ export default function ContractPreviewScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Modal nhập OTP ký hợp đồng (khi dùng qua luồng Sinh trắc học) */}
-      <Modal visible={showOtpModal} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeaderIcon}>
-              <MaterialCommunityIcons name="lock-outline" size={24} color={Colors.navy} />
-            </View>
-            <Text style={styles.modalTitle}>Xác Nhận Ký Hợp Đồng</Text>
-            <Text style={styles.modalDesc}>
-              Mã xác thực 6 chữ số đã được gửi đến email đăng ký:
-            </Text>
-            <Text style={styles.modalEmail}>{user?.email || 'email của bạn'}</Text>
-
-            {otpError && (
-              <View style={styles.modalError}>
-                <MaterialCommunityIcons name="alert-circle-outline" size={14} color={Colors.danger} />
-                <Text style={styles.modalErrorText}>{otpError}</Text>
-              </View>
-            )}
-
-            <TextInput
-              style={styles.modalOtpInput}
-              value={otpCode}
-              onChangeText={(val) => setOtpCode(val.replace(/[^0-9]/g, '').slice(0, 6))}
-              keyboardType="number-pad"
-              maxLength={6}
-              placeholder="••••••"
-              placeholderTextColor={Colors.textMuted}
-            />
-
-            <TouchableOpacity
-              style={[
-                styles.modalConfirmBtn,
-                (signingLoading || otpCode.length < 6) && styles.modalBtnDisabled,
-              ]}
-              onPress={() => handleConfirmSign('OTP')}
-              disabled={signingLoading || otpCode.length < 6}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.modalConfirmBtnText}>
-                {signingLoading ? 'Đang xác nhận...' : 'Xác Nhận Ký Hợp Đồng'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.modalCancelBtn}
-              onPress={() => setShowOtpModal(false)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.modalCancelText}>Đóng</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal vẽ chữ ký tay */}
-      <SignaturePadModal
-        visible={showSignaturePad}
-        onConfirm={(base64Signature: string) => {
-          setHandwrittenSig(base64Signature);
-          setShowSignaturePad(false);
-        }}
-        onClose={() => setShowSignaturePad(false)}
-      />
-
-      {/* Modal xác thực sinh trắc học */}
-      <BiometricPromptModal
-        visible={showBiometrics}
-        tradeCode={contract?.tradeTransactionCode || trade?.tradeTransactionCode || 'TRD'}
-        simNumber={contract?.simPhoneNumber || trade?.simPhoneNumber || 'SIM'}
-        onSuccess={() => {
-          setShowBiometrics(false);
-          handleStartSignModal();
-        }}
-        onFallbackToOtp={() => {
-          setShowBiometrics(false);
-          handleStartSignModal();
-        }}
-        onClose={() => setShowBiometrics(false)}
-      />
     </SafeAreaView>
   );
 }

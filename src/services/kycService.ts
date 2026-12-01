@@ -3,7 +3,7 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Config } from '../constants/Config';
 import apiClient, { extractErrorMessage } from './apiClient';
 import { appStorage } from './storage';
-import { ApiResponse, EkycSubmitResultDto, KycStatusDto, UserKycHistoryQueryFilter } from '../types';
+import { ApiResponse, EkycReviewedData, UserProfileDto, EkycSubmitResultDto, KycStatusDto, UserKycHistoryQueryFilter } from '../types';
 
 export const normalizeImageUri = (uri: string): string => {
   if (!uri) return '';
@@ -68,12 +68,7 @@ export const kycService = {
       prepareImageForUpload(selfieUri),
     ]);
 
-    console.log('[eKYC] Uploading prepared URIs:', {
-      baseUrl: Config.API_BASE_URL,
-      cleanFront,
-      cleanBack,
-      cleanSelfie,
-    });
+
 
     const buildFormData = () => {
       const formData = new FormData();
@@ -180,9 +175,9 @@ export const kycService = {
   },
 
   // Confirm eKYC analysis intent (Phase 2 confirmation)
-  async confirmEkyc(verificationId: string): Promise<ApiResponse<any>> {
-    const res = await apiClient.post<ApiResponse<any>>('/users/kyc/confirm-ekyc', {
-      verificationId,
+  async confirmEkyc(verificationId: string, expectedVersion: string, reviewedData: EkycReviewedData): Promise<ApiResponse<UserProfileDto>> {
+    const res = await apiClient.post<ApiResponse<UserProfileDto>>('/users/kyc/confirm-ekyc', {
+      verificationId, expectedVersion, reviewedData, accepted: true,
     });
     return res.data;
   },

@@ -241,7 +241,10 @@ export interface WithdrawRequestDto {
 }
 
 // eKYC Types
+export interface EkycReviewedData { fullName: string; identityNumber: string; dateOfBirth: string; address: string; }
 export interface EkycSubmitResultDto {
+  reviewVersion: string;
+  reviewExpiresAt?: string;
   verificationId: string;
   userProfileId: string;
   verificationStatus: VerificationStatus;
@@ -259,6 +262,9 @@ export interface EkycSubmitResultDto {
 }
 
 export interface KycStatusDto {
+  reviewedData?: EkycReviewedData;
+  userConfirmedAt?: string;
+  reviewExpiresAt?: string;
   id?: string;
   userProfileId?: string;
   userAccountId?: string;
@@ -405,6 +411,10 @@ export interface ContractIntegrityResultDto {
 }
 
 export interface TransferProofDto {
+  proofType?: 'SELLER_HANDOVER' | 'BUYER_RECEIPT';
+  rejectionReason?: string | null;
+  withdrawnAt?: string | null;
+  images?: { id: string; imageUrl: string; fileName: string }[];
   id?: string;
   proofImageUrl?: string;
   imageUrl?: string;
@@ -416,6 +426,8 @@ export interface TransferProofDto {
 }
 
 export interface SimTransferProgressDto {
+  hasPendingSellerProof?: boolean;
+  hasPendingBuyerProof?: boolean;
   tradeId: string;
   tradeTransactionCode?: string;
   tradeCode?: string;
@@ -457,7 +469,7 @@ export interface SimTransferConfirmResultDto {
 }
 
 // Dispute & Evidence Types
-export type DisputeStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED_REFUND_BUYER' | 'RESOLVED_PAY_SELLER' | 'REJECTED' | string;
+export type DisputeStatus = 'OPEN' | 'INVESTIGATING' | 'RESOLVED_FAVOR_BUYER' | 'RESOLVED_FAVOR_SELLER' | 'REJECTED';
 
 export interface DisputeTicketDto {
   id: string;
@@ -471,12 +483,14 @@ export interface DisputeTicketDto {
   resolvedByAdminId?: string | null;
   adminResolutionNotes?: string | null;
   createdDate: string;
-  evidenceUrls?: string[];
 }
 
 export interface CreateDisputeRequestDto {
   tradeTransactionId: string;
   reason: string;
+  createRequestId?: string;
+  category?: string;
+  assetIds?: string[];
 }
 
 // AI Valuation Types

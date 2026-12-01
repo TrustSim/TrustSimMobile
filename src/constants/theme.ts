@@ -15,6 +15,8 @@ export const Colors = {
   goldBright: '#F59E0B',
   goldSoft: '#FFFBEB',
   goldBorder: '#FDE68A',
+  cardNumberHighlight: '#FFF2CF',
+  cardNumberInk: '#8B5C14',
 
   // Soft-Cloud Navy design system tokens (TRUSTSIM_DESIGN_SYSTEM.md)
   navy2: '#0B2A6B',

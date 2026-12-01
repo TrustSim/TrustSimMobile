@@ -17,10 +17,13 @@ export default function TradeDetailScreen() {
   useFocusEffect(useCallback(() => {
     let active = true;
     let loaded = false;
+    let syncing = false;
     if (!tradeId) return;
     setStage(null);
     setError('');
     const syncStage = async () => {
+      if (syncing) return;
+      syncing = true;
       try {
         const tradeResult = await contractService.getById(tradeId);
         if (!active) return;
@@ -34,6 +37,7 @@ export default function TradeDetailScreen() {
         const fullySigned = Boolean(preview?.isFullySigned || (preview?.buyerSigned && preview?.sellerSigned));
         setStage(fullySigned ? 'progress' : 'signature');
       } catch { if (active && !loaded) setError('Không thể tải giao dịch. Vui lòng thử lại.'); }
+      finally { syncing = false; }
     };
     void syncStage();
     const timer = setInterval(() => { void syncStage(); }, 15000);

@@ -1,4 +1,5 @@
 import apiClient from './apiClient';
+import { disputeRequestId } from './disputeWorkflow';
 import {
   ApiResponse,
   CreateDisputeRequestDto,
@@ -27,7 +28,7 @@ export const disputeService = {
 
   // Mở hồ sơ khiếu nại mới kèm lý do và bằng chứng
   async createDispute(payload: CreateDisputeRequestDto): Promise<ApiResponse<DisputeTicketDto>> {
-    const res = await apiClient.post<ApiResponse<DisputeTicketDto>>('/disputes', payload);
+    const res = await apiClient.post<ApiResponse<DisputeTicketDto>>('/disputes', { ...payload, createRequestId: payload.createRequestId || disputeRequestId(), category: payload.category || 'OTHER' });
     return res.data;
   },
 

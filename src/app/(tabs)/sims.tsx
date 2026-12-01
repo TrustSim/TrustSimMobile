@@ -4,7 +4,6 @@ import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   Modal,
   RefreshControl,
   ScrollView,
@@ -15,13 +14,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import SimNumber from '../../components/SimNumber';
 import { Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { aiValuationService } from '../../services/aiValuationService';
 import { simService } from '../../services/simService';
 import type { SimOwnershipDto, SimValuationDto } from '../../types';
 
-const GALLERY_CARD_WIDTH = Dimensions.get('window').width - 56;
 
 function getSimStatusMeta(sim: SimOwnershipDto): {
   label: string;
@@ -72,11 +71,11 @@ export default function SimVerificationTabScreen() {
   const [ownerships, setOwnerships] = useState<SimOwnershipDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
 
   // Valuation & Price Edit Modal States
   const [selectedSim, setSelectedSim] = useState<SimOwnershipDto | null>(null);
   const [showValuationModal, setShowValuationModal] = useState(false);
+  const [detailSim, setDetailSim] = useState<SimOwnershipDto | null>(null);
   const [modalMode, setModalMode] = useState<'AI' | 'MANUAL'>('AI');
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiResult, setAiResult] = useState<SimValuationDto | null>(null);
@@ -316,14 +315,7 @@ export default function SimVerificationTabScreen() {
           </View>
         ) : (
           <>
-            <ScrollView
-              horizontal
-              decelerationRate="fast"
-              snapToInterval={GALLERY_CARD_WIDTH + 12}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.simCardsStack}
-              onMomentumScrollEnd={(event) => setActiveIndex(Math.min(ownerships.length - 1, Math.round(event.nativeEvent.contentOffset.x / (GALLERY_CARD_WIDTH + 12))))}
-            >
+            <View style={styles.simCardsStack}>
               {ownerships.map((sim) => {
                 const statusMeta = getSimStatusMeta(sim);
 
@@ -340,6 +332,29 @@ export default function SimVerificationTabScreen() {
                           </Text>
                         </View>
 
+                        <TouchableOpacity style={styles.pillBtnSoft} accessibilityRole="button" accessibilityLabel={`Định giá AI cho SIM ${sim.phoneNumber}`} onPress={() => handleOpenAiValuation(sim)} activeOpacity={0.75}>
+                          <MaterialCommunityIcons name="creation" size={16} color={Colors.indigo} />
+                          <Text style={styles.pillBtnSoftText}>Định giá AI</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Center Row: Phone Number */}
+                      <View style={styles.simNumberRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={styles.simPhoneText}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.75}
+                          >
+                            <SimNumber value={sim.phoneNumber} />
+                          </Text>
+                          {sim.formatRhythmName ? (
+                            <Text style={styles.simRhythmText}>{sim.formatRhythmName}</Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <View style={{ alignSelf: 'flex-start', marginTop: 12 }}>
                         <View
                           style={[
                             styles.statusPill,
@@ -362,23 +377,6 @@ export default function SimVerificationTabScreen() {
                           </Text>
                         </View>
                       </View>
-
-                      {/* Center Row: Phone Number */}
-                      <View style={styles.simNumberRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={styles.simPhoneText}
-                            numberOfLines={1}
-                            adjustsFontSizeToFit
-                            minimumFontScale={0.75}
-                          >
-                            {sim.phoneNumber}
-                          </Text>
-                          {sim.formatRhythmName ? (
-                            <Text style={styles.simRhythmText}>{sim.formatRhythmName}</Text>
-                          ) : null}
-                        </View>
-                      </View>
                     </View>
 
                     {/* Docked Bottom Bar: Valuation Price + Pill Actions */}
@@ -399,21 +397,14 @@ export default function SimVerificationTabScreen() {
 
                       <View style={styles.actionPillsGroup}>
                         <TouchableOpacity
-                          style={styles.pillBtnSoft}
-                          onPress={() => handleOpenAiValuation(sim)}
+                          style={styles.pillBtnPrimary}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xem SIM ${sim.phoneNumber}`}
+                          onPress={() => setDetailSim(sim)}
                           activeOpacity={0.8}
                         >
-                          <MaterialCommunityIcons name="creation" size={14} color="#001743" />
-                          <Text style={styles.pillBtnSoftText}>AI</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.pillBtnSoft}
-                          onPress={() => handleOpenManualPriceEdit(sim)}
-                          activeOpacity={0.8}
-                        >
-                          <MaterialCommunityIcons name="pencil-outline" size={14} color="#001743" />
-                          <Text style={styles.pillBtnSoftText}>Giá</Text>
+                          <MaterialCommunityIcons name="arrow-right" size={16} color={Colors.textInverse} />
+                          <Text style={styles.pillBtnPrimaryText}>Xem SIM</Text>
                         </TouchableOpacity>
 
                       </View>
@@ -421,25 +412,33 @@ export default function SimVerificationTabScreen() {
                   </View>
                 );
               })}
-            </ScrollView>
-            {ownerships.length > 1 && (
-              <Text style={styles.galleryPagination}>
-                {String(activeIndex + 1).padStart(2, '0')} / {String(ownerships.length).padStart(2, '0')}
-              </Text>
-            )}
+            </View>
           </>
         )}
       </ScrollView>
 
-      {/* ─── VALUATION & PRICE EDIT MODAL ─── */}
+      {/* One native modal keeps detail → valuation transitions in the same presentation. */}
       <Modal
-        visible={showValuationModal}
+        visible={showValuationModal || detailSim !== null}
         transparent
-        animationType="slide"
-        onRequestClose={() => setShowValuationModal(false)}
+        onRequestClose={() => { setDetailSim(null); setShowValuationModal(false); }}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          {detailSim ? <View style={styles.modalCard} accessibilityViewIsModal>
+            <View style={styles.simStageTopRow}>
+              <Text style={styles.carrierPillText}>Chi tiết SIM · {detailSim.carrierName}</Text>
+              <TouchableOpacity style={styles.pillBtnSoft} accessibilityRole="button" accessibilityLabel="Đóng chi tiết SIM" onPress={() => setDetailSim(null)}><MaterialCommunityIcons name="close" size={20} color={Colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={styles.simPhoneText}><SimNumber value={detailSim.phoneNumber} /></Text>
+            {!!detailSim.formatRhythmName && <Text style={styles.simRhythmText}>{detailSim.formatRhythmName}</Text>}
+            <Text style={[styles.simRhythmText, { color: getSimStatusMeta(detailSim).textColor, marginVertical: 16 }]}>{getSimStatusMeta(detailSim).label}</Text>
+            <Text style={styles.priceLabel}>Định giá niêm yết</Text>
+            <Text style={styles.priceValue}>{detailSim.price > 0 ? `${detailSim.price.toLocaleString('vi-VN')} ₫` : 'Chưa định giá'}</Text>
+            <View style={[styles.actionPillsGroup, { marginTop: 24, flexWrap: 'wrap' }]}>
+              <TouchableOpacity style={styles.pillBtnSoft} accessibilityRole="button" onPress={() => { setDetailSim(null); handleOpenAiValuation(detailSim); }}><MaterialCommunityIcons name="creation" size={16} color={Colors.indigo} /><Text style={styles.pillBtnSoftText}>Định giá AI</Text></TouchableOpacity>
+              <TouchableOpacity style={styles.pillBtnSoft} accessibilityRole="button" onPress={() => { setDetailSim(null); handleOpenManualPriceEdit(detailSim); }}><MaterialCommunityIcons name="pencil-outline" size={16} color={Colors.navy} /><Text style={styles.pillBtnSoftText}>Sửa giá</Text></TouchableOpacity>
+            </View>
+          </View> : <View style={styles.modalCard} accessibilityViewIsModal>
             {/* Modal Header */}
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
@@ -636,7 +635,7 @@ export default function SimVerificationTabScreen() {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </View>}
         </View>
       </Modal>
     </SafeAreaView>
@@ -677,7 +676,7 @@ const styles = StyleSheet.create({
     color: '#5B6477',
   },
   pageTitle: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: '800',
     color: '#001743',
     letterSpacing: -0.6,
@@ -807,14 +806,15 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // 4. SIM Cards (Soft-Cloud Luxury)
+  // Compact SIM inventory cards
   simCardsStack: {
     gap: 12,
     paddingHorizontal: 20,
     paddingBottom: 16,
   },
   simCardOuter: {
-    width: GALLERY_CARD_WIDTH,
+    borderTopWidth: 3,
+    borderTopColor: Colors.navy,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 12,
@@ -835,14 +835,15 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   simStageInner: {
-    backgroundColor: '#EEF1FA',
-    borderRadius: 14,
-    padding: 14,
+    backgroundColor: Colors.surface,
+    padding: 4,
   },
   simStageTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 10,
   },
   carrierPill: {
@@ -883,7 +884,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   simPhoneText: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: '800',
     color: '#001743',
     fontVariant: ['tabular-nums'],
@@ -935,10 +936,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#F1F4FB',
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 9999,
+    backgroundColor: Colors.chipBg,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
   pillBtnSoftText: {
     fontSize: 12,
@@ -946,6 +948,7 @@ const styles = StyleSheet.create({
     color: '#001743',
   },
   pillBtnPrimary: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1248,7 +1251,7 @@ const styles = StyleSheet.create({
   },
   currencyInput: {
     flex: 1,
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: '800',
     color: '#001743',
     paddingVertical: 12,

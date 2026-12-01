@@ -110,14 +110,14 @@ export default function KycIntroScreen() {
                 <Text style={styles.policyTitle}>Quy định bảo mật & an toàn thông tin</Text>
               </View>
                 <Text style={styles.policyDesc}>
-                  Để bảo vệ an toàn cho mọi giao dịch chuyển nhượng SIM, hình ảnh giấy tờ và chân dung cần được chụp trực tiếp từ máy ảnh tại thời điểm xác thực. Thông tin của bạn được mã hóa an toàn theo tiêu chuẩn ngân hàng số.
+                  Để bảo vệ an toàn cho mọi giao dịch chuyển nhượng SIM, hình ảnh giấy tờ và chân dung cần được chụp trực tiếp từ máy ảnh tại thời điểm xác thực. Chỉ cung cấp giấy tờ của chính bạn. Hồ sơ được kiểm tra trước khi xác thực.
                 </Text>
             </View>
 
               {/* Nút bắt đầu thực hiện */}
         <TouchableOpacity
               style={styles.actionBtn}
-              onPress={() => router.push('/kyc/camera-front')}
+              onPress={() => router.push(isPending || isVerified ? '/kyc/result' : '/kyc/camera-front')}
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Bắt đầu xác thực CCCD"

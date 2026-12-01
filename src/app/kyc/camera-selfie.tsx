@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { kycStore } from '../../services/kycStore';
@@ -30,7 +30,7 @@ export default function CameraSelfieScreen() {
   const isFocused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
   const { frontUri, backUri } = useLocalSearchParams<{ frontUri: string; backUri: string }>();
-  const { refreshProfile } = useAuth();
+  const { user } = useAuth();
 
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -191,17 +191,9 @@ export default function CameraSelfieScreen() {
       );
 
       if (res.success && res.data) {
-        kycStore.clear();
-        await refreshProfile();
-        router.replace({
-          pathname: '/kyc/result',
-          params: {
-            fullName: res.data.extractedFullName,
-            identityNumber: res.data.extractedIdentityNumber,
-            score: res.data.faceSimilarityScore.toString(),
-            status: res.data.verificationStatus,
-          },
-        });
+        if (!user?.userId) throw new Error('Phiên đăng nhập đã hết hạn.');
+        kycStore.setReview(res.data, user.userId);
+        router.replace('/kyc/review' as Href);
       } else {
         throw new Error(res.message || 'Xác thực không thành công');
       }
