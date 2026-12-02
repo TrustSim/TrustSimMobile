@@ -3,7 +3,7 @@ import { StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Shadows } from '../constants/theme';
+import { BorderRadius, Colors } from '../constants/theme';
 
 export type NavTabId = 'home' | 'sims' | 'contracts' | 'wallet' | 'account' | 'none';
 

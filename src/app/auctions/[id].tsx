@@ -13,6 +13,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auctionService, AuctionDto } from '../../services/auctionService';
+import { signatureService } from '../../services/signatureService';
 import AuctionAlertManager from '../../components/auction/AuctionAlertManager';
 import { auctionCardState } from '../../components/auction/AuctionCard';
 import { getCarrierAccentColor } from '../../components/chat/ChatAuctionCard';
@@ -87,15 +88,33 @@ export default function AuctionDetail() {
   async function register() {
     setBusy(true);
     try {
+      const eligibilityRes = await signatureService.getSigningEligibility();
+      if (eligibilityRes.success && eligibilityRes.data && !eligibilityRes.data.canParticipateInAuction) {
+        Alert.alert(
+          'Chưa đủ điều kiện đấu giá',
+          'Bạn bắt buộc phải thiết lập Mã PIN 6 số và kích hoạt ít nhất 1 Chữ ký số trước khi tham gia đấu giá SIM.',
+          [
+            { text: 'Để sau', style: 'cancel' },
+            { text: 'Thiết lập ngay', onPress: () => router.push('/signatures' as any) },
+          ]
+        );
+        return;
+      }
+
       await auctionService.register(id);
       await load();
       Alert.alert('Đã đăng ký', 'Tiền cọc được xử lý theo quy tắc của phiên.');
     } catch (e) {
       const response = e as { response?: { data?: { message?: string } } };
-      Alert.alert(
-        'Không thể đăng ký',
-        response.response?.data?.message || 'Vui lòng kiểm tra ví, trạng thái phiên và thử lại.'
-      );
+      const msg = response.response?.data?.message || 'Vui lòng kiểm tra ví, trạng thái phiên và thử lại.';
+      if (msg.includes('MISSING_PIN') || msg.includes('MISSING_ACTIVE_SIGNATURE')) {
+        Alert.alert('Chưa đủ điều kiện đấu giá', msg, [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Thiết lập ngay', onPress: () => router.push('/signatures' as any) },
+        ]);
+      } else {
+        Alert.alert('Không thể đăng ký', msg);
+      }
       await load();
     } finally {
       setBusy(false);

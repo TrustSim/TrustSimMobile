@@ -12,28 +12,33 @@ import { BorderRadius, Colors, Shadows, Spacing } from '../../constants/theme';
 
 export default function KycResultScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  useAuth();
   const [result, setResult] = useState<KycStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const status = String(result?.verificationStatus ?? '').toUpperCase();
   const verified = status === 'VERIFIED' || status === '1';
   const rejected = status === 'REJECTED' || status === '2';
-  const expired = status === 'EXPIRED' || status === '3' || (!!result?.reviewExpiresAt && !result.userConfirmedAt && Date.parse(result.reviewExpiresAt) <= Date.now());
+  const expired = status === 'EXPIRED' || status === '3' || (!!result?.reviewExpiresAt && !result.userConfirmedAt && Date.parse(result.reviewExpiresAt) <= nowMs);
   const draft = !!result?.reviewExpiresAt && !result.userConfirmedAt;
   const fullName = result?.reviewedData?.fullName || result?.fullName;
   const identityNumber = result?.reviewedData?.identityNumber || result?.identityNumber;
   const title = verified ? 'Đã xác thực danh tính' : rejected ? 'Hồ sơ chưa được chấp nhận' : expired ? 'Hồ sơ đã hết hạn' : draft ? 'Bạn chưa gửi xác nhận' : 'Hồ sơ đang chờ đối soát';
   useFocusEffect(useCallback(() => {
     let active = true;
+    setNowMs(Date.now());
     setLoading(true); setError(''); setResult(null);
     kycService.getKycStatus().then(response => {
       if (!response.success || !response.data) throw new Error('Không tải được trạng thái hồ sơ.');
-      if (active) setResult(response.data);
+      if (active) {
+        setNowMs(Date.now());
+        setResult(response.data);
+      }
     }).catch(() => { if (active) setError('Không tải được trạng thái. Vui lòng quay lại hồ sơ để kiểm tra.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [user?.userId]));
+  }, []));
 
   useFocusEffect(
     useCallback(() => {
@@ -91,7 +96,7 @@ export default function KycResultScreen() {
                 <Text style={styles.pkiTitle}>Trạng thái hồ sơ & chữ ký số</Text>
               </View>
               <Text style={styles.pkiDesc}>
-                Định danh và chứng thư ký số là hai bước riêng. Khi ký hợp đồng, hệ thống sẽ kiểm tra trạng thái VNPT SmartCA của bạn.
+                Định danh và chữ ký số là hai bước riêng. Để tham gia đấu giá và ký hợp đồng, bạn hãy thiết lập Mã PIN và Chữ ký số In-App trong mục Tài khoản.
               </Text>
         </View>
 

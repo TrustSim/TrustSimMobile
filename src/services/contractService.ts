@@ -3,33 +3,14 @@ import { Config } from '../constants/Config';
 import {
   ApiResponse,
   ContractIntegrityResultDto,
-  ContractOtpSendResultDto,
   ContractPreviewDto,
   ContractSignResultDto,
   PagedResult,
+  SignaturePointDto,
   TradeTransactionDto,
 } from '../types';
 
 export const contractService = {
-  async smartCaStatus(): Promise<ApiResponse<{ hasSmartCaCertificate: boolean; activeCertificate: { serviceName: string } | null }>> {
-    const res = await apiClient.get('/users/me/smartca-status');
-    return res.data;
-  },
-
-  async initiateSmartCaSign(tradeId: string): Promise<ApiResponse<{ tranCode: string; deepLinkUrl: string; expiredInSeconds?: number; isCompletedImmediately: boolean }>> {
-    const res = await apiClient.post(`/contracts/${tradeId}/smartca/sign`, {});
-    return res.data;
-  },
-
-  async getPendingSmartCaSign(tradeId: string): Promise<ApiResponse<{ tranCode: string; deepLinkUrl: string; expiredInSeconds?: number; isCompletedImmediately: boolean } | null>> {
-    const res = await apiClient.get(`/contracts/${tradeId}/smartca/pending`);
-    return res.data;
-  },
-
-  async checkSmartCaSign(tradeId: string, tranCode: string): Promise<ApiResponse<ContractSignResultDto>> {
-    const res = await apiClient.post(`/contracts/${tradeId}/smartca/sign/${encodeURIComponent(tranCode)}/check`, {});
-    return res.data;
-  },
   // Get current user's trade transactions / contracts
   async getMyContracts(filter?: {
     pageIndex?: number;
@@ -60,28 +41,17 @@ export const contractService = {
     return res.data;
   },
 
-  // Request Email OTP for contract signing
-  async sendOtp(tradeId: string): Promise<ApiResponse<ContractOtpSendResultDto>> {
-    const res = await apiClient.post<ApiResponse<ContractOtpSendResultDto>>(
-      `/contracts/${tradeId}/send-otp`,
-      {}
-    );
-    return res.data;
-  },
-
-  // Sign e-Contract with OTP and optional handwritten signature / biometric auth
-  async sign(
+  // Sign e-Contract In-App with 6-digit PIN + Handwritten Signature + SoftHSMv2
+  async inAppSign(
     tradeId: string,
-    otpCode: string,
-    handwrittenSignatureBase64?: string,
-    authMethod: 'OTP' | 'BIOMETRIC' | 'BIOMETRIC_AND_OTP' = 'OTP'
-  ): Promise<ApiResponse<ContractSignResultDto>> {
-    const payload: any = { otpCode, authMethod };
-    if (handwrittenSignatureBase64) {
-      payload.signatureImageBase64 = handwrittenSignatureBase64;
+    payload: {
+      pin: string;
+      signatureImageBase64?: string;
+      strokes?: SignaturePointDto[][];
     }
+  ): Promise<ApiResponse<ContractSignResultDto>> {
     const res = await apiClient.post<ApiResponse<ContractSignResultDto>>(
-      `/contracts/${tradeId}/sign`,
+      `/contracts/${tradeId}/inapp-sign`,
       payload
     );
     return res.data;

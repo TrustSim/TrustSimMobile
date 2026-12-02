@@ -15,8 +15,8 @@ export const transferService = {
     const response = await apiClient.post<ApiResponse<SimTransferProgressDto>>(`/simtransfers/${tradeId}/proofs`, form, { timeout: 120000, onUploadProgress: event => { if (event.total) onProgress?.(Math.round(event.loaded * 100 / event.total)); } });
     return response.data;
   },
-  async withdrawProof(id: string): Promise<ApiResponse<SimTransferProgressDto>> {
-    return (await apiClient.post<ApiResponse<SimTransferProgressDto>>(`/simtransfers/proofs/${id}/withdraw`, {})).data;
+  async withdrawProof(id: string, expectedVersion = 1): Promise<ApiResponse<SimTransferProgressDto>> {
+    return (await apiClient.post<ApiResponse<SimTransferProgressDto>>(`/simtransfers/proofs/${id}/withdraw`, { expectedVersion })).data;
   },
   // Check progress of SIM handover and Escrow lock status
   async getProgress(tradeId: string): Promise<ApiResponse<SimTransferProgressDto>> {

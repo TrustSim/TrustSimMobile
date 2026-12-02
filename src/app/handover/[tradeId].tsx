@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Header } from '../../components/Header';
+import { AuthorizedImage } from '../../components/AuthorizedImage';
 import { Colors } from '../../constants/theme';
 import { transferService } from '../../services/transferService';
 import { contractService } from '../../services/contractService';
@@ -29,7 +30,10 @@ export default function SimHandoverScreen() {
   const mounted = useRef(false);
   const load = useCallback(async () => {
     try {
-      const [result, trade] = await Promise.all([transferService.getProgress(tradeId), contractService.getById(tradeId)]);
+      const [result, trade] = await Promise.all([
+        transferService.getProgress(tradeId),
+        contractService.getById(tradeId),
+      ]);
       if (!result.success || !result.data) throw new Error(result.message);
       if (mounted.current) { setData(result.data); setTradeStatus(trade.data?.status || ''); setError(''); }
     } catch (e) { if (mounted.current) setError(extractErrorMessage(e)); }
@@ -63,10 +67,10 @@ export default function SimHandoverScreen() {
     } catch (e) { Alert.alert('Chưa gửi được hồ sơ', extractErrorMessage(e) + '\nẢnh đã chọn được giữ lại để thử lại.'); }
     finally { setBusy(false); }
   };
-  const withdraw = (id: string) => Alert.alert('Thu hồi bộ hồ sơ?', 'Bộ hồ sơ sẽ dừng chờ duyệt. Bạn có thể nộp lại bộ mới.', [
+  const withdraw = (id: string, expectedVersion = 1) => Alert.alert('Thu hồi bộ hồ sơ?', 'Bộ hồ sơ sẽ dừng chờ duyệt. Bạn có thể nộp lại bộ mới.', [
     { text: 'Giữ hồ sơ', style: 'cancel' },
     { text: 'Thu hồi', onPress: async () => {
-      try { const result = await transferService.withdrawProof(id); if (!result.success) throw new Error(result.message); setData(result.data); }
+      try { const result = await transferService.withdrawProof(id, expectedVersion); if (!result.success) throw new Error(result.message); setData(result.data); }
       catch(e) { Alert.alert('Không thể thu hồi', extractErrorMessage(e)); }
     } },
   ]);
@@ -93,15 +97,18 @@ export default function SimHandoverScreen() {
             {busy && <Text style={s.copy}>Đang tải ảnh: {percent}%{percent === 100 ? ' · Đang lưu hồ sơ…' : ''}</Text>}
             <TouchableOpacity style={[s.primary, (!photos.length || busy) && s.disabled]} disabled={!photos.length || busy} onPress={submit}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>Nộp hồ sơ · {photos.length} ảnh</Text>}</TouchableOpacity>
           </View> : <Text style={s.notice}>{completed ? 'Hồ sơ hai bên đã được duyệt. SIM đã sang tên và ký quỹ đã được giải ngân.' : ownPending ? 'TrustSim đang kiểm tra hồ sơ của bạn. Có thể thu hồi bên dưới nếu cần thay ảnh.' : !sellerApproved ? 'Đang chờ người bán hoàn tất hồ sơ chuyển nhượng.' : 'Đang chờ người mua hoặc TrustSim hoàn tất kiểm tra hồ sơ.'}</Text>}
-          <Text style={s.heading}>Hồ sơ và lịch sử nộp</Text>
+          <Text style={s.heading}>Xem lại bộ bằng chứng đã nộp ({proofs.length} bộ)</Text>
           {!proofs.length && <Text style={s.copy}>Chưa có bộ hồ sơ được nộp.</Text>}
-          {proofs.map((proof, index) => <View key={proof.id || index} style={s.batch}><View style={s.between}><Text style={s.title}>{proof.proofType === 'SELLER_HANDOVER' ? 'Hồ sơ người bán' : 'Hồ sơ người mua'}</Text><Text style={[s.status, proof.proofStatus === 'APPROVED' ? s.success : proof.proofStatus === 'REJECTED' ? s.errorText : undefined]}>{labels[proof.proofStatus || ''] || proof.proofStatus}</Text></View><Text style={s.caption}>{new Date(proof.createdDate || proof.createdAt || '').toLocaleString('vi-VN')}</Text>{!!proof.description && <Text style={s.copy}>{proof.description}</Text>}{!!proof.rejectionReason && <Text style={[s.notice,s.errorText]}>Lý do yêu cầu nộp lại: {proof.rejectionReason}</Text>}<View style={s.gallery}>{(proof.images ?? []).map(image => <TouchableOpacity key={image.id} onPress={() => setZoom(image.imageUrl)}><Image source={{uri:image.imageUrl}} style={s.thumbnail} /></TouchableOpacity>)}</View>{proof.proofStatus === 'PENDING' && proof.proofType === ownType && <TouchableOpacity style={s.secondary} onPress={() => proof.id && withdraw(proof.id)}><Text style={s.link}>Thu hồi bộ hồ sơ</Text></TouchableOpacity>}</View>)}
+          {proofs.map((proof, index) => <View key={proof.id || index} style={s.batch}><View style={s.between}><Text style={s.title}>{proof.proofType === 'SELLER_HANDOVER' ? 'Hồ sơ người bán' : 'Hồ sơ người mua'} · {(proof.images ?? []).length} ảnh</Text><Text style={[s.status, proof.proofStatus === 'APPROVED' ? s.success : proof.proofStatus === 'REJECTED' ? s.errorText : undefined]}>{labels[proof.proofStatus || ''] || proof.proofStatus}</Text></View><Text style={s.caption}>{new Date(proof.createdDate || proof.createdAt || '').toLocaleString('vi-VN')} (chạm ảnh để xem chi tiết)</Text>{!!proof.description && <Text style={s.copy}>{proof.description}</Text>}{!!proof.rejectionReason && <Text style={[s.notice,s.errorText]}>Lý do yêu cầu nộp lại: {proof.rejectionReason}</Text>}<View style={s.gallery}>{(proof.images ?? []).map(image => {
+            const imgPath = (proof.id && image.id) ? `/simtransfers/proofs/${proof.id}/images/${image.id}/content` : image.imageUrl;
+            return <TouchableOpacity key={image.id} onPress={() => setZoom(imgPath)}><AuthorizedImage uri={imgPath} fallbackUri={image.imageUrl} style={s.thumbnail} /></TouchableOpacity>;
+          })}</View>{proof.proofStatus === 'PENDING' && proof.proofType === ownType && <TouchableOpacity style={s.secondary} onPress={() => proof.id && withdraw(proof.id, (proof as any).version ?? 1)}><Text style={s.link}>Thu hồi bộ hồ sơ</Text></TouchableOpacity>}</View>)}
           <TouchableOpacity style={s.secondary} onPress={() => router.push(`/contract/${tradeId}`)}><MaterialCommunityIcons name="file-document-outline" size={18} color={Colors.navy} /><Text style={s.link}>Xem hợp đồng và tài liệu</Text></TouchableOpacity>
           {<TouchableOpacity style={s.secondary} onPress={() => router.push(`/dispute/${tradeId}`)}><MaterialCommunityIcons name="shield-alert-outline" size={18} color={Colors.textSecondary} /><Text style={s.link}>Báo cáo bất thường</Text></TouchableOpacity>}
         </>}
       </ScrollView>
     </KeyboardAvoidingView>
-    <Modal visible={Boolean(zoom)} onRequestClose={() => setZoom(null)}><SafeAreaView style={s.viewer}><TouchableOpacity style={s.close} onPress={() => setZoom(null)}><Text style={s.primaryText}>Đóng ảnh</Text></TouchableOpacity><ScrollView maximumZoomScale={4} minimumZoomScale={1} contentContainerStyle={s.fill}>{zoom && <Image source={{uri:zoom}} style={s.fill} resizeMode="contain" />}</ScrollView></SafeAreaView></Modal>
+    <Modal visible={Boolean(zoom)} onRequestClose={() => setZoom(null)}><SafeAreaView style={s.viewer}><TouchableOpacity style={s.close} onPress={() => setZoom(null)}><Text style={s.primaryText}>Đóng ảnh</Text></TouchableOpacity><ScrollView maximumZoomScale={4} minimumZoomScale={1} contentContainerStyle={s.fill}>{zoom && <AuthorizedImage uri={zoom} style={s.fill} resizeMode="contain" />}</ScrollView></SafeAreaView></Modal>
   </SafeAreaView>;
 }
 const s = StyleSheet.create({

@@ -23,7 +23,7 @@ export interface ReceiptData {
   /** Main amount line, e.g. "+ 500.000 ₫" */
   amountDisplay?: string;
   /** List of detail rows */
-  details: Array<{ label: string; value: string; masked?: boolean }>;
+  details: { label: string; value: string; masked?: boolean }[];
   referenceId?: string;
   timestamp?: string;
   nextSteps?: string[];
