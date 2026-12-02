@@ -50,7 +50,7 @@ const QUICK_PROMPTS = [
   },
   {
     title: 'Quy trình chuyển nhượng',
-    desc: 'Cơ chế ký quỹ & ký hợp đồng SmartCA',
+    desc: 'Cơ chế ký quỹ & ký hợp đồng chữ ký số In-App',
     prompt: 'Quy trình đấu giá, ký quỹ và chuyển nhượng quyền sở hữu SIM trên TrustSim diễn ra như thế nào?',
   },
 ];

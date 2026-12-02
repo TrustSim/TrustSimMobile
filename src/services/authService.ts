@@ -56,6 +56,7 @@ export const authService = {
     address?: string;
     identityNumber?: string;
     dateOfBirth?: string;
+    pin?: string;
   }): Promise<ApiResponse<UserProfileDto>> {
     const res = await apiClient.put<ApiResponse<UserProfileDto>>('/auth/profile', data);
     return res.data;

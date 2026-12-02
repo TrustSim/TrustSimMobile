@@ -8,16 +8,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BiometricPromptModal } from '../../components/BiometricPromptModal';
 import { Header } from '../../components/Header';
+import { PinPromptModal } from '../../components/PinPromptModal';
 import { SignaturePadModal } from '../../components/SignaturePadModal';
 import { ContractTimeline } from '../../components/trust/ContractTimeline';
 import { VerificationStatusBadge } from '../../components/trust/VerificationStatusBadge';
@@ -26,7 +24,13 @@ import { useAuth } from '../../context/AuthContext';
 import { extractErrorMessage } from '../../services/apiClient';
 import { contractService } from '../../services/contractService';
 import { chatService } from '../../services/chatService';
-import { ContractPreviewDto, TradeTransactionDto } from '../../types';
+import { signatureService } from '../../services/signatureService';
+import {
+  ContractPreviewDto,
+  SignaturePointDto,
+  SigningEligibilityDto,
+  TradeTransactionDto,
+} from '../../types';
 
 export default function ContractPreviewScreen() {
   const router = useRouter();
@@ -40,9 +44,12 @@ export default function ContractPreviewScreen() {
   const [openingChat, setOpeningChat] = useState(false);
   const signedThisSessionRef = React.useRef(false);
 
-  const [smartCaStatus, setSmartCaStatus] = useState<{ hasSmartCaCertificate: boolean; activeCertificate: { serviceName: string } | null } | null>(null);
-  const [smartCaTranCode, setSmartCaTranCode] = useState<string | null>(null);
-  const [smartCaLink, setSmartCaLink] = useState<string | null>(null);
+  const [eligibility, setEligibility] = useState<SigningEligibilityDto | null>(null);
+  const [showSignaturePad, setShowSignaturePad] = useState(false);
+  const [showPinPrompt, setShowPinPrompt] = useState(false);
+  const [handwrittenSig, setHandwrittenSig] = useState<string | null>(null);
+  const [handwrittenStrokes, setHandwrittenStrokes] = useState<SignaturePointDto[][] | undefined>(undefined);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [signingLoading, setSigningLoading] = useState(false);
   const [signingError, setSigningError] = useState<string | null>(null);
 
@@ -102,132 +109,45 @@ export default function ContractPreviewScreen() {
     return () => clearInterval(timer);
   }, [contract, tradeId, fetchContract, router]));
 
-  const pendingStorageKey = React.useMemo(() => {
-    const id = (contract?.tradeId || tradeId || '').replace(/[^a-zA-Z0-9._-]/g, '_');
-    return id ? `smartca_pending_${id}` : null;
-  }, [contract?.tradeId, tradeId]);
-
-  const persistPendingSmartCa = useCallback(async (tranCode: string | null, deepLinkUrl: string | null, expiredInSeconds = 300) => {
-    if (!pendingStorageKey) return;
-    try {
-      if (!tranCode) {
-        await SecureStore.deleteItemAsync(pendingStorageKey);
-        return;
-      }
-      const expiresAt = Date.now() + Math.max(30, expiredInSeconds) * 1000;
-      await SecureStore.setItemAsync(
-        pendingStorageKey,
-        JSON.stringify({ tranCode, deepLinkUrl, expiresAt })
-      );
-    } catch {
-      // Ignore secure storage error on unsupported environments
-    }
-  }, [pendingStorageKey]);
-
   useEffect(() => {
-    void contractService.smartCaStatus().then(res => setSmartCaStatus(res.data ?? null)).catch(() => setSmartCaStatus(null));
+    void signatureService
+      .getSigningEligibility()
+      .then((res) => setEligibility(res.data ?? null))
+      .catch(() => setEligibility(null));
   }, []);
 
-  useEffect(() => {
-    const targetId = contract?.tradeId || tradeId || '';
-    if (!targetId) return;
-    const isContractDone = Boolean(
-      contract?.isFullySigned ||
-      contract?.contractStatus === 'FULLY_SIGNED' ||
-      (contract?.buyerSigned && contract?.sellerSigned)
-    );
-    if (isContractDone) {
-      setSmartCaTranCode(null);
-      setSmartCaLink(null);
-      void persistPendingSmartCa(null, null);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      if (pendingStorageKey) {
-        try {
-          const raw = await SecureStore.getItemAsync(pendingStorageKey);
-          if (!cancelled && raw) {
-            const saved = JSON.parse(raw) as { tranCode?: string; deepLinkUrl?: string; expiresAt?: number };
-            if (saved.tranCode && saved.expiresAt && saved.expiresAt > Date.now()) {
-              setSmartCaTranCode(saved.tranCode);
-              setSmartCaLink(saved.deepLinkUrl || `vnptsmartca://sign?tranCode=${saved.tranCode}`);
-            } else {
-              await SecureStore.deleteItemAsync(pendingStorageKey);
-            }
-          }
-        } catch {
-          // Ignore malformed entry
-        }
-      }
-
-      try {
-        const serverRes = await contractService.getPendingSmartCaSign(targetId);
-        if (cancelled) return;
-        const pending = serverRes.data;
-        if (pending && pending.tranCode && !pending.isCompletedImmediately) {
-          setSmartCaTranCode(pending.tranCode);
-          setSmartCaLink(pending.deepLinkUrl);
-          await persistPendingSmartCa(pending.tranCode, pending.deepLinkUrl, pending.expiredInSeconds ?? 300);
-        } else {
-          setSmartCaTranCode(null);
-          setSmartCaLink(null);
-          await persistPendingSmartCa(null, null);
-        }
-      } catch {
-        // Keep local restored pending state if offline/transient error
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [contract?.tradeId, contract?.isFullySigned, contract?.contractStatus, contract?.buyerSigned, contract?.sellerSigned, tradeId, pendingStorageKey, persistPendingSmartCa]);
-
-  const handleStartSmartCa = async () => {
+  const handleInAppSignWithPin = async (pin: string) => {
     const targetId = contract?.tradeId || tradeId || '';
     if (!targetId || signingLoading) return;
     setSigningLoading(true);
+    setPinError(null);
     setSigningError(null);
     try {
-      const status = await contractService.smartCaStatus();
-      setSmartCaStatus(status.data ?? null);
-      if (!status.data?.hasSmartCaCertificate) throw new Error('Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.');
-      const res = await contractService.initiateSmartCaSign(targetId);
-      if (!res.data) throw new Error(res.message || 'Không thể gửi yêu cầu ký.');
-      if (res.data.isCompletedImmediately) {
-        setSmartCaTranCode(null);
-        setSmartCaLink(null);
-        await persistPendingSmartCa(null, null);
-        await fetchContract(true);
-      } else {
-        setSmartCaTranCode(res.data.tranCode);
-        setSmartCaLink(res.data.deepLinkUrl);
-        await persistPendingSmartCa(res.data.tranCode, res.data.deepLinkUrl, res.data.expiredInSeconds ?? 300);
-        if (res.data.deepLinkUrl) await Linking.openURL(res.data.deepLinkUrl);
-      }
-    } catch (err) {
-      setSigningError(extractErrorMessage(err));
-    } finally {
-      setSigningLoading(false);
-    }
-  };
+      const res = await contractService.inAppSign(targetId, {
+        pin,
+        signatureImageBase64: handwrittenSig || undefined,
+        strokes: handwrittenStrokes,
+      });
 
-  const handleCheckSmartCa = async () => {
-    const targetId = contract?.tradeId || tradeId || '';
-    if (!targetId || !smartCaTranCode || signingLoading) return;
-    setSigningLoading(true);
-    setSigningError(null);
-    try {
-      const res = await contractService.checkSmartCaSign(targetId, smartCaTranCode);
-      if (!res.success) throw new Error(res.message || 'SmartCA chưa xác nhận chữ ký.');
-      setSmartCaTranCode(null);
-      setSmartCaLink(null);
-      await persistPendingSmartCa(null, null);
+      if (!res.success) {
+        setPinError(res.message || 'Ký hợp đồng thất bại.');
+        return;
+      }
+
+      setShowPinPrompt(false);
       signedThisSessionRef.current = true;
       await Promise.allSettled([fetchContract(true), refreshWallet()]);
-      if (res.data?.isFullySigned) router.replace(`/handover/${targetId}`);
+
+      if (res.data?.isFullySigned) {
+        router.replace(`/handover/${targetId}`);
+      } else {
+        Alert.alert(
+          'Ký Hợp Đồng Thành Công',
+          res.message || 'Chữ ký của bạn đã được ghi nhận. Đang chờ bên còn lại ký xác nhận.'
+        );
+      }
     } catch (err) {
-      setSigningError(extractErrorMessage(err));
+      setPinError(extractErrorMessage(err));
     } finally {
       setSigningLoading(false);
     }
@@ -356,7 +276,7 @@ export default function ContractPreviewScreen() {
                   ? 'Đã ký đủ 2 bên'
                   : hasCurrentUserSigned
                     ? 'Chờ đối phương ký'
-                    : 'Chờ bạn ký SmartCA'
+                    : 'Chờ bạn ký'
               }
             />
           </View>
@@ -403,7 +323,7 @@ export default function ContractPreviewScreen() {
                 <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
                   <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
                   <Text style={[styles.signedTagText, { color: Colors.warning }]}>
-                    {isSeller ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
+                    {isSeller ? 'Chờ bạn ký' : 'Chưa ký'}
                   </Text>
                 </View>
               )}
@@ -435,7 +355,7 @@ export default function ContractPreviewScreen() {
                 <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
                   <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
                   <Text style={[styles.signedTagText, { color: Colors.warning }]}>
-                    {isBuyer ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
+                    {isBuyer ? 'Chờ bạn ký' : 'Chưa ký'}
                   </Text>
                 </View>
               )}
@@ -459,19 +379,36 @@ export default function ContractPreviewScreen() {
 
         {canCurrentUserSign && (
           <View style={styles.otpSignPanel}>
-            <Text style={styles.otpPanelTitle}>Ký hợp đồng qua VNPT SmartCA</Text>
-            <Text style={styles.otpPanelDesc}>Xác nhận yêu cầu trên ứng dụng SmartCA. Hợp đồng chỉ ghi nhận sau khi máy chủ kiểm tra kết quả ký.</Text>
-            <Text style={styles.otpPanelDesc}>{smartCaStatus?.hasSmartCaCertificate ? `Chứng thư: ${smartCaStatus.activeCertificate?.serviceName || 'VNPT SmartCA'}` : 'Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.'}</Text>
+            <Text style={styles.otpPanelTitle}>Ký hợp đồng điện tử In-App</Text>
+            <Text style={styles.otpPanelDesc}>
+              Bắt buộc vẽ lại chữ ký tay để đối chiếu với chữ ký mẫu và nhập Mã PIN 6 số để ký số qua SoftHSMv2.
+            </Text>
+            <Text style={styles.otpPanelDesc}>
+              {eligibility?.canParticipateInAuction
+                ? `Chữ ký đang kích hoạt: ${eligibility.activeSignatureName || 'Chữ ký mặc định'}`
+                : 'Bạn cần thiết lập Mã PIN 6 số và kích hoạt ít nhất 1 Chữ ký số trước khi ký.'}
+            </Text>
             {signingError ? <Text style={styles.modalErrorText}>{signingError}</Text> : null}
-            {!smartCaTranCode ? (
-              <TouchableOpacity style={styles.primaryActionBtn} disabled={!smartCaStatus?.hasSmartCaCertificate || signingLoading} onPress={handleStartSmartCa}>
-                <Text style={styles.primaryActionText}>{signingLoading ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu ký SmartCA'}</Text>
+            {eligibility?.canParticipateInAuction ? (
+              <TouchableOpacity
+                style={styles.primaryActionBtn}
+                disabled={signingLoading}
+                onPress={() => {
+                  setSigningError(null);
+                  setShowSignaturePad(true);
+                }}
+              >
+                <Text style={styles.primaryActionText}>
+                  {signingLoading ? 'Đang xử lý ký số...' : '✍️ Vẽ chữ ký & Ký hợp đồng (Mã PIN)'}
+                </Text>
               </TouchableOpacity>
             ) : (
-              <>
-                <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => smartCaLink && Linking.openURL(smartCaLink)}><Text style={styles.secondaryActionText}>Mở ứng dụng SmartCA</Text></TouchableOpacity>
-                <TouchableOpacity style={styles.primaryActionBtn} disabled={signingLoading} onPress={handleCheckSmartCa}><Text style={styles.primaryActionText}>Kiểm tra kết quả ký</Text></TouchableOpacity>
-              </>
+              <TouchableOpacity
+                style={styles.primaryActionBtn}
+                onPress={() => router.push('/signatures' as any)}
+              >
+                <Text style={styles.primaryActionText}>Thiết lập Mã PIN & Chữ ký số</Text>
+              </TouchableOpacity>
             )}
           </View>
         )}
@@ -483,10 +420,10 @@ export default function ContractPreviewScreen() {
               <MaterialCommunityIcons name="clock-check-outline" size={22} color={Colors.blue} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.waitingTitle}>
-                  Chữ ký SmartCA của bạn đã được ghi nhận
+                  Chữ ký của bạn đã được ghi nhận
                 </Text>
                 <Text style={styles.waitingDesc}>
-                  Đang chờ {isBuyer ? 'Bên Bán' : 'Bên Mua'} hoàn tất ký hợp đồng qua SmartCA. Bước chụp bằng chứng sang tên tại nhà mạng sẽ tự động mở khóa ngay sau khi cả 2 bên ký đủ.
+                  Đang chờ {isBuyer ? 'Bên Bán' : 'Bên Mua'} hoàn tất ký hợp đồng. Bước chụp bằng chứng sang tên tại nhà mạng sẽ tự động mở khóa ngay sau khi cả 2 bên ký đủ.
                 </Text>
               </View>
             </View>
@@ -516,7 +453,7 @@ export default function ContractPreviewScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.certTitle}>Hợp đồng đã ký đủ 2 bên & có hiệu lực pháp lý</Text>
                 <Text style={styles.certDesc}>
-                  Văn bản đã được ký qua SmartCA và niêm phong PAdES. Bây giờ hai bên có thể tiến hành sang tên SIM tại nhà mạng và chụp ảnh biên nhận bàn giao.
+                  Văn bản đã được ký số và niêm phong PAdES X.509. Bây giờ hai bên có thể tiến hành sang tên SIM tại nhà mạng và chụp ảnh biên nhận bàn giao.
                 </Text>
               </View>
             </View>
@@ -579,6 +516,31 @@ export default function ContractPreviewScreen() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
+
+      <SignaturePadModal
+        visible={showSignaturePad}
+        title="Vẽ Chữ Ký Tay Để Ký Hợp Đồng"
+        subtitle="Vui lòng vẽ lại đúng chữ ký mẫu của bạn để hệ thống đối chiếu trước khi nhập Mã PIN:"
+        onClose={() => setShowSignaturePad(false)}
+        onConfirm={(sig, strokes) => {
+          setHandwrittenSig(sig);
+          setHandwrittenStrokes(strokes);
+          setShowSignaturePad(false);
+          setPinError(null);
+          setShowPinPrompt(true);
+        }}
+      />
+
+      <PinPromptModal
+        visible={showPinPrompt}
+        title="Xác Nhận Ký Hợp Đồng"
+        subtitle={`Nhập mã PIN 6 số để ký hợp đồng chuyển nhượng SIM ${contract?.simPhoneNumber || contract?.simNumber || ''}:`}
+        confirmLabel="Ký Hợp Đồng"
+        loading={signingLoading}
+        error={pinError}
+        onClose={() => setShowPinPrompt(false)}
+        onConfirm={(pin) => void handleInAppSignWithPin(pin)}
+      />
 
     </SafeAreaView>
   );

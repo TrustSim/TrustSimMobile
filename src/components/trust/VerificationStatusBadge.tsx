@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { BorderRadius, Colors } from '../../constants/theme';
+import { BorderRadius } from '../../constants/theme';
 
 export type VerificationBadgeStatus =
   | 'verified'

@@ -374,13 +374,6 @@ export interface ContractPreviewDto {
   documentHash?: string;
 }
 
-export interface ContractOtpSendResultDto {
-  email: string;
-  cooldownSeconds: number;
-  expirySeconds: number;
-  message: string;
-}
-
 export interface ContractSignResultDto {
   tradeId: string;
   tradeTransactionCode?: string;
@@ -558,5 +551,41 @@ export interface NotificationQueryFilter {
   isRead?: boolean;
   pageIndex?: number;
   pageSize?: number;
+}
+
+export interface SignaturePointDto {
+  x: number;
+  y: number;
+  t: number;
+}
+
+export interface PinStatusDto {
+  hasPin: boolean;
+  pinUpdatedAt?: string | null;
+  isLocked: boolean;
+  lockedUntilUtc?: string | null;
+}
+
+export interface UserDigitalSignatureDto {
+  id: string;
+  signatureName: string;
+  isActive: boolean;
+  status: string;
+  hsmKeyLabel?: string | null;
+  keyAlgorithm: string;
+  publicKey: string;
+  requireHandwrittenMatch: boolean;
+  hasBaselineSignature: boolean;
+  baselineSignatureImageBase64?: string | null;
+  createdAt: string;
+}
+
+export interface SigningEligibilityDto {
+  hasPin: boolean;
+  hasActiveSignature: boolean;
+  canParticipateInAuction: boolean;
+  activeSignatureId?: string | null;
+  activeSignatureName?: string | null;
+  requireHandwrittenMatch: boolean;
 }
 

@@ -17,9 +17,11 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/theme';
+import { PinPromptModal } from '../../components/PinPromptModal';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { kycService } from '../../services/kycService';
+import { signatureService } from '../../services/signatureService';
 import { simService } from '../../services/simService';
 import type { KycStatusDto } from '../../types';
 
@@ -170,6 +172,41 @@ export default function IdentityAccountScreen() {
     setShowEditModal(true);
   };
 
+  const [showProfilePinPrompt, setShowProfilePinPrompt] = useState(false);
+  const [profilePinError, setProfilePinError] = useState<string | null>(null);
+
+  const submitProfileUpdate = async (pin?: string) => {
+    setSavingProfile(true);
+    setProfilePinError(null);
+    try {
+      const res = await authService.updateProfile({
+        fullName: editFullName.trim(),
+        phoneNumber: editPhoneNumber.trim(),
+        address: editAddress.trim(),
+        identityNumber: identityNumber || '',
+        dateOfBirth: editDateOfBirth.trim() || undefined,
+        pin,
+      });
+
+      if (res.success) {
+        setShowProfilePinPrompt(false);
+        setShowEditModal(false);
+        Alert.alert('Thành công', 'Đã cập nhật thông tin cá nhân thành công.');
+        await refreshProfile();
+      } else {
+        const msg = res.message || 'Cập nhật thất bại. Vui lòng thử lại.';
+        if (pin) setProfilePinError(msg);
+        else Alert.alert('Không thể lưu', msg);
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err.message || 'Cập nhật thất bại. Vui lòng kiểm tra lại đường truyền.';
+      if (pin) setProfilePinError(msg);
+      else Alert.alert('Lỗi', msg);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
     if (!editFullName.trim()) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập họ và tên của bạn.');
@@ -180,28 +217,18 @@ export default function IdentityAccountScreen() {
       return;
     }
 
-    setSavingProfile(true);
     try {
-      const res = await authService.updateProfile({
-        fullName: editFullName.trim(),
-        phoneNumber: editPhoneNumber.trim(),
-        address: editAddress.trim(),
-        identityNumber: identityNumber || '',
-        dateOfBirth: editDateOfBirth.trim() || undefined,
-      });
-
-      if (res.success) {
-        Alert.alert('Thành công', 'Đã cập nhật thông tin cá nhân thành công.');
-        setShowEditModal(false);
-        await refreshProfile();
-      } else {
-        Alert.alert('Không thể lưu', res.message || 'Cập nhật thất bại. Vui lòng thử lại.');
+      const pinRes = await signatureService.getPinStatus();
+      if (pinRes.success && pinRes.data?.hasPin) {
+        setProfilePinError(null);
+        setShowProfilePinPrompt(true);
+        return;
       }
-    } catch (err: any) {
-      Alert.alert('Lỗi', err.message || 'Cập nhật thất bại. Vui lòng kiểm tra lại đường truyền.');
-    } finally {
-      setSavingProfile(false);
+    } catch {
+      // Fallback: let backend enforce PIN if configured
     }
+
+    await submitProfileUpdate();
   };
 
   const handleSavePassword = async () => {
@@ -451,6 +478,15 @@ export default function IdentityAccountScreen() {
             >
               <MaterialCommunityIcons name="message-text-outline" size={18} color="#001743" />
               <Text style={styles.quickSettingText}>Tin nhắn giao dịch</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.quickSettingBtn, { marginTop: 10, width: '100%', flexDirection: 'row', gap: 10 }]}
+              onPress={() => router.push('/signatures' as any)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+            >
+              <MaterialCommunityIcons name="draw-pen" size={18} color="#001743" />
+              <Text style={styles.quickSettingText}>Quản lý Chữ ký số & Mã PIN</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -777,6 +813,16 @@ export default function IdentityAccountScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <PinPromptModal
+        visible={showProfilePinPrompt}
+        title="Xác Nhận Đổi Thông Tin"
+        subtitle="Nhập mã PIN 6 số để xác nhận cập nhật thông tin cá nhân:"
+        loading={savingProfile}
+        error={profilePinError}
+        onClose={() => setShowProfilePinPrompt(false)}
+        onConfirm={(pin) => void submitProfileUpdate(pin)}
+      />
     </SafeAreaView>
   );
 }
