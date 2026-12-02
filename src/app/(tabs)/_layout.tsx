@@ -1,54 +1,104 @@
 import React from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../../constants/theme';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BorderRadius, Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
+
+function TabIconBubble({
+  name,
+  focused,
+}: {
+  name: keyof typeof MaterialCommunityIcons.glyphMap;
+  focused: boolean;
+}) {
+  return (
+    <View style={[styles.iconPill, focused && styles.iconPillActive]}>
+      <MaterialCommunityIcons
+        name={name}
+        size={22}
+        color={focused ? '#FFFFFF' : Colors.textMuted}
+      />
+    </View>
+  );
+}
 
 export default function TabLayout() {
   const { isAuthenticated, isLoading } = useAuth();
+  const insets = useSafeAreaInsets();
 
   if (!isLoading && !isAuthenticated) {
-    return <Redirect href="/login" />;
+    return <Redirect href="/welcome" />;
   }
+
+  const bottomOffset = Math.max(insets.bottom, 12) + 6;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.primary,
+        tabBarShowLabel: false,
+        tabBarActiveTintColor: Colors.navy,
         tabBarInactiveTintColor: Colors.textMuted,
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.borderLight,
-          borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 8,
-          paddingTop: 8,
+          position: 'absolute',
+          bottom: bottomOffset,
+          left: 20,
+          right: 20,
+          height: 64,
+          borderRadius: BorderRadius.full,
+          backgroundColor: 'rgba(255, 255, 255, 0.98)',
+          borderWidth: 1,
+          borderColor: 'rgba(0, 23, 67, 0.08)',
+          shadowColor: '#001743',
+          shadowOffset: { width: 0, height: 8 },
+          shadowOpacity: 0.12,
+          shadowRadius: 20,
+          elevation: 12,
+          paddingBottom: 0,
+          paddingTop: 0,
         },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '700',
+        tabBarItemStyle: {
+          height: 64,
+          justifyContent: 'center',
+          alignItems: 'center',
+          paddingVertical: 10,
         },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Trang Chủ',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={22} color={color as any} />
+          title: 'Tổng quan',
+          tabBarIcon: ({ focused }) => (
+            <TabIconBubble
+              name={focused ? 'home' : 'home-outline'}
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
         name="sims"
         options={{
-          title: 'Kho SIM',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'phone-portrait' : 'phone-portrait-outline'}
-              size={22}
-              color={color as any}
+          title: 'Xác thực SIM',
+          tabBarIcon: ({ focused }) => (
+            <TabIconBubble
+              name={focused ? 'sim' : 'sim-outline'}
+              focused={focused}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="contracts"
+        options={{
+          title: 'Giao dịch',
+          tabBarIcon: ({ focused }) => (
+            <TabIconBubble
+              name={focused ? 'file-document' : 'file-document-outline'}
+              focused={focused}
             />
           ),
         }}
@@ -56,21 +106,49 @@ export default function TabLayout() {
       <Tabs.Screen
         name="wallet"
         options={{
-          title: 'Ví Tiền',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'wallet' : 'wallet-outline'} size={22} color={color as any} />
+          title: 'Ví tiền',
+          tabBarIcon: ({ focused }) => (
+            <TabIconBubble
+              name={focused ? 'wallet' : 'wallet-outline'}
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
         name="account"
         options={{
-          title: 'Cá Nhân',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={22} color={color as any} />
+          title: 'Định danh',
+          tabBarIcon: ({ focused }) => (
+            <TabIconBubble
+              name={focused ? 'account' : 'account-outline'}
+              focused={focused}
+            />
           ),
         }}
+      />
+      <Tabs.Screen
+        name="auctions"
+        options={{ href: null }}
       />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  iconPill: {
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillActive: {
+    backgroundColor: Colors.navy,
+    shadowColor: Colors.navy,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+});

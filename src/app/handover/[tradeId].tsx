@@ -1,592 +1,109 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge } from '../../components/Badge';
-import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
+import * as ImagePicker from 'expo-image-picker';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Header } from '../../components/Header';
-import { BottomNavBar } from '../../components/BottomNavBar';
-import { BorderRadius, Colors, Spacing } from '../../constants/theme';
+import { Colors } from '../../constants/theme';
 import { transferService } from '../../services/transferService';
-import { SimTransferConfirmResultDto, SimTransferProgressDto } from '../../types';
+import { contractService } from '../../services/contractService';
+import { extractErrorMessage } from '../../services/apiClient';
+import type { SimTransferProgressDto } from '../../types';
+
+const labels: Record<string, string> = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Cần nộp lại', WITHDRAWN: 'Đã thu hồi' };
 
 export default function SimHandoverScreen() {
-  const router = useRouter();
   const { tradeId } = useLocalSearchParams<{ tradeId: string }>();
-
-  const [progress, setProgress] = useState<SimTransferProgressDto | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  // Seller proof upload state
-  const [proofNote, setProofNote] = useState('Đã hoàn tất thủ tục sang tên tại điểm giao dịch');
-  const [submittingProof, setSubmittingProof] = useState(false);
-
-  // Buyer confirm receipt state (SCR-21 trigger)
-  const [confirming, setConfirming] = useState(false);
-  const [confirmResult, setConfirmResult] = useState<SimTransferConfirmResultDto | null>(null);
-
-  const fetchProgress = useCallback(async () => {
-    if (!tradeId) {
-      setLoading(false);
-      setProgress(null);
-      return;
-    }
-    setLoading(true);
+  const router = useRouter();
+  const [data, setData] = useState<SimTransferProgressDto | null>(null);
+  const [tradeStatus, setTradeStatus] = useState('');
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [photos, setPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const idempotencyKey = useRef<string | null>(null);
+  const mounted = useRef(false);
+  const load = useCallback(async () => {
     try {
-      const res = await transferService.getProgress(tradeId);
-      if (res.success && res.data) {
-        setProgress(res.data);
-      } else {
-        setProgress(null);
-      }
-    } catch {
-      setProgress(null);
-    } finally {
-      setLoading(false);
-    }
+      const [result, trade] = await Promise.all([transferService.getProgress(tradeId), contractService.getById(tradeId)]);
+      if (!result.success || !result.data) throw new Error(result.message);
+      if (mounted.current) { setData(result.data); setTradeStatus(trade.data?.status || ''); setError(''); }
+    } catch (e) { if (mounted.current) setError(extractErrorMessage(e)); }
   }, [tradeId]);
-
-  useEffect(() => {
-    fetchProgress();
-  }, [fetchProgress]);
-
-  const handleSellerSubmitProof = async () => {
-    if (!progress?.tradeId && !tradeId) return;
-    setSubmittingProof(true);
+  useFocusEffect(useCallback(() => {
+    mounted.current = true;
+    void load();
+    const timer = setInterval(() => { void load(); }, 15000);
+    return () => { mounted.current = false; clearInterval(timer); };
+  }, [load]));
+  const choose = async (camera: boolean) => {
     try {
-      const sampleProofUrl =
-        'https://storage.trustsim.vn/proofs/bien_ban_sang_ten.jpg';
-      const res = await transferService.submitProof(
-        progress?.tradeId || tradeId || '',
-        sampleProofUrl,
-        proofNote
-      );
-
-      if (res.success) {
-        Alert.alert(
-          'Gửi biên bản thành công',
-          'Biên bản sang tên đã được ghi nhận. Hệ thống đã thông báo cho Người mua kiểm tra và xác nhận nhận SIM.'
-        );
-        fetchProgress();
-      } else {
-        Alert.alert('Chưa thể gửi biên bản', res.message || 'Vui lòng kiểm tra lại.');
+      if (camera) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) { Alert.alert('Cần quyền camera', 'Cho phép camera để chụp giấy tờ chuyển nhượng.'); return; }
       }
-    } catch (err: any) {
-      Alert.alert(
-        'Lỗi gửi biên bản',
-        err?.message || 'Không thể gửi ảnh biên bản. Vui lòng kiểm tra lại kết nối mạng.'
-      );
-    } finally {
-      setSubmittingProof(false);
-    }
+      const result = camera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.8 });
+      if (!result.canceled) { idempotencyKey.current = null; setPhotos(items => [...items, ...result.assets]); }
+    } catch (e) { Alert.alert('Không mở được ảnh', extractErrorMessage(e)); }
   };
-
-  const handleBuyerConfirmReceipt = async () => {
-    Alert.alert(
-      'Xác nhận nhận SIM & Hoàn tất giao dịch?',
-      `Khi xác nhận, bạn cam kết SIM đã hoạt động bình thường. Khoản tiền thanh toán (${formatVnd(progress?.escrowAmount)}) sẽ được chuyển cho Người bán và hoàn tất giao dịch.`,
-      [
-        { text: 'Chưa, để kiểm tra lại', style: 'cancel' },
-        {
-          text: 'Xác Nhận Đã Nhận SIM',
-          style: 'default',
-          onPress: async () => {
-            setConfirming(true);
-            try {
-              const res = await transferService.confirmTransfer(progress?.tradeId || tradeId || '');
-              if (res.success && res.data) {
-                setConfirmResult(res.data);
-              } else {
-                throw new Error(res.message || 'Xác nhận không thành công');
-              }
-            } catch (err: any) {
-              Alert.alert(
-                'Chưa thể xác nhận',
-                err?.message || 'Có lỗi xảy ra khi xác nhận. Vui lòng kiểm tra kết nối mạng và thử lại.'
-              );
-            } finally {
-              setConfirming(false);
-            }
-          },
-        },
-      ]
-    );
+  const submit = async () => {
+    if (!data?.canSubmitProof || !photos.length || busy) return;
+    setBusy(true); setPercent(0);
+    idempotencyKey.current ??= `mobile-${tradeId}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try {
+      const result = await transferService.submitBatch(tradeId, photos, data.isSeller ? 'SELLER_HANDOVER' : 'BUYER_RECEIPT', note, idempotencyKey.current, setPercent);
+      if (!result.success) throw new Error(result.message);
+      setData(result.data); setPhotos([]); setNote(''); idempotencyKey.current = null;
+    } catch (e) { Alert.alert('Chưa gửi được hồ sơ', extractErrorMessage(e) + '\nẢnh đã chọn được giữ lại để thử lại.'); }
+    finally { setBusy(false); }
   };
-
-  const formatVnd = (amount?: number) => {
-    if (typeof amount !== 'number') return '0 đ';
-    return amount.toLocaleString('vi-VN') + ' đ';
-  };
-
-  if (loading && !progress) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <Header title="Tiến Trình Bàn Giao SIM" showBack onBack={() => router.back()} showHome />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={{ marginTop: Spacing.md, color: Colors.textSecondary }}>Đang tải tiến trình...</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!progress) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <Header title="Tiến Trình Bàn Giao SIM" showBack onBack={() => router.back()} showHome />
-        <View style={styles.emptyContainer}>
-          <Ionicons name="document-text-outline" size={64} color={Colors.textMuted} />
-          <Text style={styles.emptyTitle}>Chưa có thông tin tiến trình</Text>
-          <Text style={styles.emptySubtitle}>
-            Giao dịch này chưa bước vào giai đoạn bàn giao hoặc không tồn tại.
-          </Text>
-          <Button
-            title="Quay Lại"
-            variant="outline"
-            size="md"
-            onPress={() => router.back()}
-            style={{ marginTop: Spacing.lg }}
-          />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <Header
-        title={confirmResult ? 'Hoàn Tất Giao Dịch' : 'Tiến Trình Bàn Giao SIM'}
-        showBack
-        showHome
-        onBack={() => router.back()}
-      />
-
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {confirmResult ? (
-          <View style={styles.resultContainer}>
-            <View style={styles.resultIconCircle}>
-              <Ionicons name="checkmark-sharp" size={54} color={Colors.textInverse} />
-            </View>
-
-            <Text style={styles.resultTitle}>GIAO DỊCH HOÀN TẤT THÀNH CÔNG!</Text>
-            <Text style={styles.resultDesc}>
-              SIM đã chính thức thuộc quyền sở hữu của bạn!
-            </Text>
-
-            <Card style={styles.resultCard}>
-              <View style={styles.resultRow}>
-                <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
-                <Text style={styles.resultRowText}>
-                  Số tiền thanh toán ({formatVnd(progress?.escrowAmount)}) đã được chuyển cho Người bán.
-                </Text>
-              </View>
-
-              <View style={styles.resultDivider} />
-
-              <View style={styles.resultRow}>
-                <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
-                <Text style={styles.resultRowText}>
-                  Biên bản bàn giao và thanh lý hợp đồng đã được chứng thực hợp pháp.
-                </Text>
-              </View>
-            </Card>
-
-            <Button
-              title="📄 XEM BIÊN BẢN BÀN GIAO (PDF)"
-              variant="outline"
-              size="lg"
-              icon={<Ionicons name="document-text-outline" size={20} color={Colors.primary} />}
-              onPress={() =>
-                confirmResult.liquidationDocumentUrl
-                  ? Linking.openURL(confirmResult.liquidationDocumentUrl)
-                  : Alert.alert('Biên bản bàn giao', 'Đang tải file...')
-              }
-              style={{ width: '100%', marginBottom: Spacing.sm }}
-            />
-
-            <Button
-              title="📱 VỀ KHO SIM CỦA TÔI"
-              variant="primary"
-              size="lg"
-              onPress={() => router.replace('/(tabs)/sims')}
-              style={{ width: '100%', marginBottom: Spacing.sm }}
-            />
-
-            <Button
-              title="Về Trang Chủ"
-              variant="ghost"
-              size="md"
-              onPress={() => router.replace('/(tabs)')}
-              style={{ width: '100%' }}
-            />
-          </View>
-        ) : (
-          <View>
-            {/* Trade Info Header */}
-            <Card style={styles.headerCard}>
-              <View style={styles.headerRow}>
-                <View>
-                  <Text style={styles.tradeCode}>{progress.tradeTransactionCode || progress.tradeCode}</Text>
-                  <Text style={styles.simText}>Số SIM: {progress.simPhoneNumber || 'SIM'}</Text>
-                </View>
-                <Badge
-                  status={progress.simTransferStatus || progress.tradeStatus || 'PENDING'}
-                  label={
-                    progress.simTransferStatus === 'SELLER_PROOF_SUBMITTED'
-                      ? 'Đã nộp biên bản'
-                      : progress.simTransferStatus === 'COMPLETED'
-                      ? 'Hoàn tất'
-                      : 'Đang bàn giao'
-                  }
-                />
-              </View>
-
-              <View style={styles.escrowNotice}>
-                <Ionicons name="shield-checkmark" size={16} color={Colors.success} />
-                <Text style={styles.escrowText}>
-                  Tiền đảm bảo giao dịch:{' '}
-                  <Text style={{ fontWeight: '800' }}>{formatVnd(progress.escrowAmount)}</Text>{' '}
-                  [ĐANG ĐƯỢC BẢO VỆ AN TOÀN]
-                </Text>
-              </View>
-
-              {(progress.deadline || progress.transferDeadline) && (
-                <Text style={styles.deadlineText}>
-                  ⏱️ Hạn chót hoàn tất: {new Date(progress.deadline || progress.transferDeadline!).toLocaleDateString('vi-VN')}
-                </Text>
-              )}
-            </Card>
-
-            {/* Handover Roadmap Steps */}
-            <Card style={styles.stepsCard}>
-              <Text style={styles.stepsTitle}>QUY TRÌNH BÀN GIAO CHÍNH CHỦ</Text>
-
-              <View style={styles.stepItem}>
-                <Ionicons name="checkmark-circle" size={20} color={Colors.success} />
-                <Text style={[styles.stepItemText, styles.stepDone]}>
-                  1. Ký hợp đồng mua bán SIM (Đã hoàn tất)
-                </Text>
-              </View>
-
-              <View style={styles.stepItem}>
-                <Ionicons
-                  name={progress.simTransferStatus === 'SELLER_PROOF_SUBMITTED' ? 'checkmark-circle' : 'time'}
-                  size={20}
-                  color={progress.simTransferStatus === 'SELLER_PROOF_SUBMITTED' ? Colors.success : Colors.warning}
-                />
-                <Text style={[styles.stepItemText, styles.stepActive]}>
-                  2. Người bán làm thủ tục sang tên tại điểm giao dịch nhà mạng
-                </Text>
-              </View>
-
-              <View style={styles.stepItem}>
-                <Ionicons name="ellipse-outline" size={20} color={Colors.textMuted} />
-                <Text style={styles.stepItemText}>
-                  3. Người mua nhận SIM, kiểm tra có sóng & xác nhận
-                </Text>
-              </View>
-
-              <View style={styles.stepItem}>
-                <Ionicons name="ellipse-outline" size={20} color={Colors.textMuted} />
-                <Text style={styles.stepItemText}>
-                  4. Hệ thống hoàn tất chuyển tiền cho Người bán & xuất Biên bản hoàn tất
-                </Text>
-              </View>
-            </Card>
-
-            {/* Proofs Display if any */}
-            {progress.proofs && progress.proofs.length > 0 && (
-              <Card style={[styles.stepsCard, { marginTop: Spacing.sm }]}>
-                <Text style={styles.stepsTitle}>BIÊN BẢN / CHỨNG TỪ ĐÃ NỘP</Text>
-                {progress.proofs.map((proof, idx) => (
-                  <View key={proof.id || idx} style={{ marginTop: Spacing.xs, paddingVertical: Spacing.xs }}>
-                    <Text style={{ fontWeight: '600', color: Colors.text }}>
-                      📌 {proof.description || 'Biên bản sang tên'} ({proof.proofStatus || 'ĐÃ NỘP'})
-                    </Text>
-                    {proof.imageUrl && (
-                      <Text style={{ fontSize: 12, color: Colors.primary, marginTop: 2 }}>
-                        🔗 {proof.imageUrl}
-                      </Text>
-                    )}
-                  </View>
-                ))}
-              </Card>
-            )}
-
-            {/* Seller Action Section */}
-            {(progress.canSubmitProof ?? true) && (
-              <Card style={styles.sellerCard}>
-                <Text style={styles.roleHeader}>DÀNH CHO NGƯỜI BÁN</Text>
-                <Text style={styles.roleDesc}>
-                  Sau khi làm xong thủ tục sang tên tại điểm giao dịch nhà mạng, vui lòng nộp ảnh chứng từ xác nhận:
-                </Text>
-
-                <View style={styles.uploadBox}>
-                  <Ionicons name="camera" size={32} color={Colors.primary} />
-                  <Text style={styles.uploadText}>
-                    📷 [Đã đính kèm ảnh biên bản sang tên]
-                  </Text>
-                </View>
-
-                <TextInput
-                  style={styles.noteInput}
-                  value={proofNote}
-                  onChangeText={setProofNote}
-                  placeholder="Ghi chú thêm..."
-                />
-
-                <Button
-                  title="NỘP BIÊN BẢN SANG TÊN"
-                  variant="outline"
-                  size="md"
-                  loading={submittingProof}
-                  onPress={handleSellerSubmitProof}
-                  style={{ marginTop: Spacing.sm }}
-                />
-              </Card>
-            )}
-
-            {/* Buyer Action Section */}
-            {(progress.canConfirmTransfer ?? progress.canConfirm ?? true) && (
-              <Card style={styles.buyerCard}>
-                <Text style={[styles.roleHeader, { color: Colors.primary }]}>
-                  DÀNH CHO NGƯỜI MUA
-                </Text>
-                <Text style={styles.roleDesc}>
-                  Khi bạn đã nhận SIM, lắp vào máy và thấy sóng nhà mạng hoạt động bình thường, hãy bấm xác nhận bên dưới:
-                </Text>
-
-                <Button
-                  title="✅ XÁC NHẬN ĐÃ NHẬN SIM & HOÀN TẤT"
-                  variant="success"
-                  size="lg"
-                  loading={confirming}
-                  onPress={handleBuyerConfirmReceipt}
-                  style={styles.confirmBtn}
-                />
-              </Card>
-            )}
-          </View>
-        )}
+  const withdraw = (id: string) => Alert.alert('Thu hồi bộ hồ sơ?', 'Bộ hồ sơ sẽ dừng chờ duyệt. Bạn có thể nộp lại bộ mới.', [
+    { text: 'Giữ hồ sơ', style: 'cancel' },
+    { text: 'Thu hồi', onPress: async () => {
+      try { const result = await transferService.withdrawProof(id); if (!result.success) throw new Error(result.message); setData(result.data); }
+      catch(e) { Alert.alert('Không thể thu hồi', extractErrorMessage(e)); }
+    } },
+  ]);
+  const proofs = data?.proofs ?? [];
+  const sellerApproved = proofs.some(p => p.proofType === 'SELLER_HANDOVER' && p.proofStatus === 'APPROVED');
+  const buyerApproved = proofs.some(p => p.proofType === 'BUYER_RECEIPT' && p.proofStatus === 'APPROVED');
+  const completed = data?.simTransferStatus === 'COMPLETED' || Boolean(data?.completedAt);
+  const ownType = data?.isSeller ? 'SELLER_HANDOVER' : 'BUYER_RECEIPT';
+  const ownPending = proofs.some(p => p.proofType === ownType && p.proofStatus === 'PENDING');
+  return <SafeAreaView edges={['top']} style={s.screen}>
+    <Header title="Chuyển nhượng SIM" showBack onBack={() => router.back()} />
+    <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+        {!!error && <View style={s.error}><Text style={s.errorText}>{error}</Text><TouchableOpacity onPress={load}><Text style={s.link}>Thử lại</Text></TouchableOpacity></View>}
+        {!data ? !error && <ActivityIndicator color={Colors.navy} /> : <>
+          <View style={s.summary}><Text style={s.caption}>{data.tradeTransactionCode}</Text><Text style={s.phone}>{data.simPhoneNumber}</Text><Text style={s.amount}>{data.escrowAmount.toLocaleString('vi-VN')} ₫</Text><Text style={s.copy}>{completed ? 'Đã hoàn tất giao dịch' : 'Tiền giao dịch đang được giữ ký quỹ'}</Text>{data.deadline && !completed && <Text style={s.caption}>Thời hạn: {new Date(data.deadline).toLocaleString('vi-VN')}</Text>}</View>
+          <View style={s.steps}>{[['Hồ sơ người bán', sellerApproved ? 'Đã duyệt' : data.hasPendingSellerProof ? 'Chờ TrustSim duyệt' : 'Chờ nộp'], ['Hồ sơ người mua', buyerApproved ? 'Đã duyệt' : data.hasPendingBuyerProof ? 'Chờ TrustSim duyệt' : sellerApproved ? 'Có thể nộp' : 'Chờ hồ sơ người bán'], ['Hoàn tất', completed ? 'Đã sang tên và giải ngân' : 'Sau khi hai bên được duyệt']].map(([title, text], i) => <View key={title} style={s.step}><Text style={s.stepNumber}>{i + 1}</Text><View style={s.fill}><Text style={s.title}>{title}</Text><Text style={s.copy}>{text}</Text></View></View>)}</View>
+          {tradeStatus === 'PendingEscrow' ? <View style={s.section}><Text style={s.heading}>Chờ hoàn tất ký quỹ</Text><Text style={s.copy}>Hoàn tất ký quỹ trước khi ký hợp đồng và nộp hồ sơ chuyển nhượng.</Text><TouchableOpacity style={s.secondary} onPress={() => router.push('/(tabs)/wallet')}><Text style={s.link}>Xem ví của bạn</Text></TouchableOpacity></View> : tradeStatus.startsWith('Cancelled') || tradeStatus === 'Disputed' ? <Text style={s.notice}>Giao dịch đã dừng hoặc đang tranh chấp. Xem hồ sơ và liên hệ hỗ trợ để biết thông tin xử lý.</Text> : data.canSubmitProof && !completed ? <View style={s.section}>
+            <Text style={s.heading}>{data.isSeller ? 'Nộp hồ sơ chuyển nhượng' : 'Nộp hồ sơ nhận SIM'}</Text>
+            <Text style={s.copy}>{data.isSeller ? 'Sau khi sang tên tại cửa hàng, tải ảnh giấy tờ chuyển nhượng rõ nét.' : 'Tải ảnh giấy tờ nhận SIM và thông tin thuê bao để TrustSim kiểm tra.'}</Text>
+            <View style={s.row}><TouchableOpacity disabled={busy} style={s.secondary} onPress={() => choose(true)}><MaterialCommunityIcons name="camera-outline" color={Colors.navy} size={20} /><Text style={s.link}>Chụp ảnh</Text></TouchableOpacity><TouchableOpacity disabled={busy} style={s.secondary} onPress={() => choose(false)}><MaterialCommunityIcons name="image-multiple-outline" color={Colors.navy} size={20} /><Text style={s.link}>Thư viện</Text></TouchableOpacity></View>
+            <View style={s.gallery}>{photos.map((photo, index) => <View key={photo.uri + index}><TouchableOpacity onPress={() => setZoom(photo.uri)}><Image source={{uri:photo.uri}} style={s.thumbnail} /></TouchableOpacity><TouchableOpacity disabled={busy} onPress={() => { idempotencyKey.current = null; setPhotos(items => items.filter((_, i) => i !== index)); }}><Text style={s.remove}>Bỏ ảnh {index + 1}</Text></TouchableOpacity></View>)}</View>
+            <TextInput style={s.input} value={note} editable={!busy} onChangeText={value => { idempotencyKey.current = null; setNote(value); }} multiline maxLength={500} placeholder="Ghi chú về bộ hồ sơ (tùy chọn)" placeholderTextColor={Colors.textMuted} />
+            {busy && <Text style={s.copy}>Đang tải ảnh: {percent}%{percent === 100 ? ' · Đang lưu hồ sơ…' : ''}</Text>}
+            <TouchableOpacity style={[s.primary, (!photos.length || busy) && s.disabled]} disabled={!photos.length || busy} onPress={submit}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>Nộp hồ sơ · {photos.length} ảnh</Text>}</TouchableOpacity>
+          </View> : <Text style={s.notice}>{completed ? 'Hồ sơ hai bên đã được duyệt. SIM đã sang tên và ký quỹ đã được giải ngân.' : ownPending ? 'TrustSim đang kiểm tra hồ sơ của bạn. Có thể thu hồi bên dưới nếu cần thay ảnh.' : !sellerApproved ? 'Đang chờ người bán hoàn tất hồ sơ chuyển nhượng.' : 'Đang chờ người mua hoặc TrustSim hoàn tất kiểm tra hồ sơ.'}</Text>}
+          <Text style={s.heading}>Hồ sơ và lịch sử nộp</Text>
+          {!proofs.length && <Text style={s.copy}>Chưa có bộ hồ sơ được nộp.</Text>}
+          {proofs.map((proof, index) => <View key={proof.id || index} style={s.batch}><View style={s.between}><Text style={s.title}>{proof.proofType === 'SELLER_HANDOVER' ? 'Hồ sơ người bán' : 'Hồ sơ người mua'}</Text><Text style={[s.status, proof.proofStatus === 'APPROVED' ? s.success : proof.proofStatus === 'REJECTED' ? s.errorText : undefined]}>{labels[proof.proofStatus || ''] || proof.proofStatus}</Text></View><Text style={s.caption}>{new Date(proof.createdDate || proof.createdAt || '').toLocaleString('vi-VN')}</Text>{!!proof.description && <Text style={s.copy}>{proof.description}</Text>}{!!proof.rejectionReason && <Text style={[s.notice,s.errorText]}>Lý do yêu cầu nộp lại: {proof.rejectionReason}</Text>}<View style={s.gallery}>{(proof.images ?? []).map(image => <TouchableOpacity key={image.id} onPress={() => setZoom(image.imageUrl)}><Image source={{uri:image.imageUrl}} style={s.thumbnail} /></TouchableOpacity>)}</View>{proof.proofStatus === 'PENDING' && proof.proofType === ownType && <TouchableOpacity style={s.secondary} onPress={() => proof.id && withdraw(proof.id)}><Text style={s.link}>Thu hồi bộ hồ sơ</Text></TouchableOpacity>}</View>)}
+          <TouchableOpacity style={s.secondary} onPress={() => router.push(`/contract/${tradeId}`)}><MaterialCommunityIcons name="file-document-outline" size={18} color={Colors.navy} /><Text style={s.link}>Xem hợp đồng và tài liệu</Text></TouchableOpacity>
+          {<TouchableOpacity style={s.secondary} onPress={() => router.push(`/dispute/${tradeId}`)}><MaterialCommunityIcons name="shield-alert-outline" size={18} color={Colors.textSecondary} /><Text style={s.link}>Báo cáo bất thường</Text></TouchableOpacity>}
+        </>}
       </ScrollView>
-      <BottomNavBar activeTab="none" />
-    </SafeAreaView>
-  );
+    </KeyboardAvoidingView>
+    <Modal visible={Boolean(zoom)} onRequestClose={() => setZoom(null)}><SafeAreaView style={s.viewer}><TouchableOpacity style={s.close} onPress={() => setZoom(null)}><Text style={s.primaryText}>Đóng ảnh</Text></TouchableOpacity><ScrollView maximumZoomScale={4} minimumZoomScale={1} contentContainerStyle={s.fill}>{zoom && <Image source={{uri:zoom}} style={s.fill} resizeMode="contain" />}</ScrollView></SafeAreaView></Modal>
+  </SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scrollContent: {
-    padding: Spacing.lg,
-  },
-  headerCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: Spacing.sm,
-  },
-  tradeCode: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  simText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 2,
-  },
-  escrowNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.successLight,
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.sm,
-    marginVertical: Spacing.xs,
-  },
-  escrowText: {
-    fontSize: 13,
-    color: '#065F46',
-    marginLeft: Spacing.xs,
-  },
-  deadlineText: {
-    fontSize: 12,
-    color: Colors.warning,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  stepsCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  stepsTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.textMuted,
-    letterSpacing: 0.5,
-    marginBottom: Spacing.sm,
-  },
-  stepItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: Spacing.xs,
-  },
-  stepItemText: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginLeft: Spacing.sm,
-    flex: 1,
-  },
-  stepDone: {
-    color: Colors.text,
-    fontWeight: '600',
-  },
-  stepActive: {
-    color: Colors.primary,
-    fontWeight: '700',
-  },
-  sellerCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-    backgroundColor: 'rgba(241, 245, 249, 0.6)',
-  },
-  roleHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  roleDesc: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    lineHeight: 17,
-    marginBottom: Spacing.md,
-  },
-  uploadBox: {
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderStyle: 'dashed',
-    borderRadius: BorderRadius.md,
-    padding: Spacing.lg,
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-  },
-  uploadText: {
-    fontSize: 12,
-    color: Colors.primary,
-    fontWeight: '700',
-    marginTop: 6,
-  },
-  noteInput: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.sm,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
-    fontSize: 13,
-    marginTop: Spacing.sm,
-  },
-  buyerCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.xl,
-    borderColor: Colors.success,
-    borderWidth: 1.5,
-  },
-  confirmBtn: {
-    marginTop: Spacing.md,
-  },
-  resultContainer: {
-    alignItems: 'center',
-    paddingVertical: Spacing.md,
-  },
-  resultIconCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: Colors.success,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.md,
-    shadowColor: Colors.success,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 8,
-  },
-  resultTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: Colors.text,
-    textAlign: 'center',
-  },
-  resultDesc: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: Spacing.lg,
-  },
-  resultCard: {
-    width: '100%',
-    padding: Spacing.lg,
-    marginBottom: Spacing.xl,
-  },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: Spacing.xs,
-  },
-  resultRowText: {
-    fontSize: 13,
-    color: Colors.text,
-    marginLeft: Spacing.xs,
-    flex: 1,
-    lineHeight: 18,
-  },
-  resultDivider: {
-    height: 1,
-    backgroundColor: Colors.borderLight,
-    marginVertical: Spacing.sm,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.xl,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: Spacing.md,
-    textAlign: 'center',
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: Spacing.xs,
-    lineHeight: 18,
-    paddingHorizontal: Spacing.lg,
-  },
+const s = StyleSheet.create({
+ screen:{flex:1,backgroundColor:Colors.background},fill:{flex:1},content:{padding:20,paddingBottom:48,gap:18},summary:{gap:5},phone:{fontSize:30,fontWeight:'700',color:Colors.navy},amount:{fontSize:21,fontWeight:'700',color:Colors.navy,fontVariant:['tabular-nums']},caption:{fontSize:11,color:Colors.textMuted},copy:{fontSize:13,lineHeight:20,color:Colors.textSecondary},heading:{fontSize:18,fontWeight:'600',color:Colors.navy},title:{fontSize:13,fontWeight:'700',color:Colors.navy},steps:{borderTopWidth:1,borderBottomWidth:1,borderColor:Colors.border,paddingVertical:14,gap:16},step:{flexDirection:'row',gap:12,alignItems:'center'},stepNumber:{color:Colors.indigo,fontWeight:'700',width:20},section:{gap:14},row:{flexDirection:'row',gap:12},secondary:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,paddingHorizontal:14,paddingVertical:10,borderWidth:1,borderColor:Colors.border,borderRadius:10},link:{fontSize:13,fontWeight:'600',color:Colors.navy},primary:{backgroundColor:Colors.navy,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:10},primaryText:{color:'#fff',fontSize:14,fontWeight:'700'},disabled:{opacity:.4},input:{minHeight:80,borderWidth:1,borderColor:Colors.border,borderRadius:10,padding:12,color:Colors.navy,textAlignVertical:'top'},gallery:{flexDirection:'row',flexWrap:'wrap',gap:10,marginVertical:8},thumbnail:{width:92,height:92,borderRadius:8},remove:{fontSize:12,color:Colors.textSecondary,paddingVertical:8},batch:{gap:8,borderTopWidth:1,borderColor:Colors.border,paddingTop:16},between:{flexDirection:'row',justifyContent:'space-between',gap:10,flexWrap:'wrap'},status:{fontSize:12,fontWeight:'700',color:Colors.indigo},success:{color:Colors.success},notice:{fontSize:13,lineHeight:20,backgroundColor:Colors.cloud1,padding:14,borderRadius:10,color:Colors.textSecondary},error:{gap:8,padding:14},errorText:{color:Colors.danger},viewer:{flex:1,backgroundColor:Colors.ink},close:{padding:20,alignSelf:'flex-end'}
 });

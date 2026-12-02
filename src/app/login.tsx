@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -10,10 +11,11 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { AuthBackdrop } from '../components/AuthBackdrop';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +30,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const handleLogin = async () => {
     if (!userNameOrEmail.trim() || !password) {
@@ -50,37 +53,36 @@ export default function LoginScreen() {
   const handleBiometricLogin = async () => {
     const res = await BiometricService.authenticate('Đăng nhập nhanh bằng vân tay hoặc FaceID');
     if (res.success) {
-      // If biometrics passed and stored credentials exist
-      Alert.alert('Sinh trắc học thành công', 'Xác thực sinh trắc học thiết bị thành công!');
+      Alert.alert('Sinh trắc học thành công', 'Xác thực sinh trắc học trên thiết bị thành công!');
     }
   };
 
-
   return (
     <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="light" />
+      <AuthBackdrop />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          {/* Logo Brand Header */}
-          <View style={styles.brandContainer}>
-            <View style={styles.logoBadge}>
-              <Ionicons name="shield-checkmark" size={38} color={Colors.textInverse} />
-            </View>
-            <Text style={styles.brandTitle}>TrustSim</Text>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <View style={styles.formCard}>
+            <View style={styles.brandContainer}>
+            <Image
+              source={require('../../assets/images/logo/TrustSim-Logo.png')}
+              style={styles.brandLogo}
+              resizeMode="contain"
+            />
             <Text style={styles.brandSubtitle}>
-              Sàn Giao Dịch & Đấu Giá SIM Số Đẹp Uy Tín
+              Nền Tảng Giao Dịch & Chuyển Nhượng SIM Có Kiểm Chứng
             </Text>
-          </View>
-
-          {/* Form Card */}
-          <Card style={styles.formCard}>
-            <Text style={styles.formTitle}>Đăng Nhập Tài Khoản</Text>
+            </View>
+            <Text style={styles.formTitle}>Chào mừng trở lại.</Text>
+            <Text style={styles.subtitle}>Đăng nhập để quản lý ví, SIM sở hữu và hợp đồng.</Text>
 
             {error && (
               <View style={styles.errorAlert}>
-                <Ionicons name="alert-circle" size={18} color={Colors.danger} />
+                <MaterialCommunityIcons name="alert-circle" size={18} color={Colors.danger} />
                 <Text style={styles.errorAlertText}>{error}</Text>
               </View>
             )}
@@ -91,7 +93,7 @@ export default function LoginScreen() {
               value={userNameOrEmail}
               onChangeText={setUserNameOrEmail}
               autoCapitalize="none"
-              leftIcon={<Ionicons name="person-outline" size={18} color={Colors.textSecondary} />}
+              leftIcon={<MaterialCommunityIcons name="account-outline" size={18} color={Colors.textSecondary} />}
             />
 
             <Input
@@ -100,35 +102,37 @@ export default function LoginScreen() {
               value={password}
               onChangeText={setPassword}
               isPassword
-              leftIcon={<Ionicons name="lock-closed-outline" size={18} color={Colors.textSecondary} />}
+              onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180)}
+              leftIcon={<MaterialCommunityIcons name="lock-outline" size={18} color={Colors.textSecondary} />}
             />
 
             <Button
-              title="ĐĂNG NHẬP"
+              title="Đăng nhập"
               variant="primary"
               size="lg"
               loading={loading}
               onPress={handleLogin}
-              style={styles.submitBtn}
+              style={styles.loginBtn}
             />
 
-            {/* Biometric Icon button */}
-            <TouchableOpacity
-              style={styles.bioBtn}
-              onPress={handleBiometricLogin}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="finger-print" size={24} color={Colors.primary} />
-              <Text style={styles.bioBtnText}>Đăng nhập sinh trắc học (FaceID / Vân tay)</Text>
-            </TouchableOpacity>
-          </Card>
+            {/* Quick Biometrics Login */}
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity
+                style={styles.biometricBtn}
+                onPress={handleBiometricLogin}
+                activeOpacity={0.7}
+              >
+                <MaterialCommunityIcons name="fingerprint" size={24} color={Colors.blue} />
+                <Text style={styles.biometricBtnText}>Đăng nhập nhanh bằng Sinh trắc học</Text>
+              </TouchableOpacity>
+            )}
 
-          {/* Footer Register Link */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Chưa có tài khoản TrustSim?</Text>
-            <TouchableOpacity onPress={() => router.push('/register')}>
-              <Text style={styles.registerLink}>Đăng Ký Ngay</Text>
-            </TouchableOpacity>
+            <View style={styles.registerPrompt}>
+              <Text style={styles.registerPromptText}>Chưa có tài khoản TrustSim? </Text>
+              <TouchableOpacity onPress={() => router.push('/register')}>
+                <Text style={styles.registerLinkText}>Đăng ký ngay</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -139,101 +143,93 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#07142D',
   },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
-    flexGrow: 1,
+    padding: 22,
     justifyContent: 'center',
-    padding: Spacing.lg,
+    flexGrow: 1,
   },
   brandContainer: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: Spacing.xl,
   },
-  logoBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 20,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.sm,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  brandTitle: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: Colors.primary,
-    letterSpacing: 0.5,
+  brandLogo: {
+    width: 155,
+    height: 46,
+    marginBottom: Spacing.xs,
   },
   brandSubtitle: {
     fontSize: 13,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
+    textAlign: 'left',
+    marginTop: Spacing.xs,
   },
   formCard: {
-    padding: Spacing.xl,
+    padding: 20,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    shadowColor: Colors.navy,
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 8,
   },
   formTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: Colors.text,
-    marginBottom: Spacing.lg,
-    textAlign: 'center',
+    fontSize: 31,
+    fontWeight: '600',
+    color: Colors.navy,
+    marginBottom: 4,
+    letterSpacing: -1.4,
   },
+  subtitle: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21, marginBottom: 22 },
   errorAlert: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.dangerLight,
-    padding: Spacing.sm + 2,
-    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.sm,
     marginBottom: Spacing.md,
+    gap: Spacing.xs,
   },
   errorAlertText: {
-    flex: 1,
+    fontSize: 13,
     color: Colors.danger,
-    fontSize: 13,
-    marginLeft: Spacing.xs,
-    fontWeight: '500',
+    flex: 1,
   },
-  submitBtn: {
-    marginTop: Spacing.md,
+  loginBtn: {
+    marginTop: Spacing.sm,
   },
-  bioBtn: {
+  biometricBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: Spacing.lg,
-    paddingVertical: Spacing.xs,
+    paddingVertical: Spacing.md,
+    marginTop: Spacing.sm,
+    gap: Spacing.xs,
   },
-  bioBtnText: {
-    fontSize: 13,
+  biometricBtnText: {
+    fontSize: 14,
+    color: Colors.blue,
     fontWeight: '600',
-    color: Colors.primary,
-    marginLeft: Spacing.xs,
   },
-  footer: {
+  registerPrompt: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: Spacing.xl,
+    marginTop: Spacing.lg,
   },
-  footerText: {
+  registerPromptText: {
     fontSize: 14,
     color: Colors.textSecondary,
   },
-  registerLink: {
+  registerLinkText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: Colors.accent,
-    marginLeft: 6,
+    fontWeight: '700',
+    color: Colors.blue,
   },
 });

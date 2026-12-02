@@ -1,11 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Spacing } from '../constants/theme';
+import { BorderRadius, Colors, Shadows } from '../constants/theme';
 
-export type NavTabId = 'home' | 'sims' | 'wallet' | 'account' | 'none';
+export type NavTabId = 'home' | 'sims' | 'contracts' | 'wallet' | 'account' | 'none';
 
 interface BottomNavBarProps {
   activeTab?: NavTabId;
@@ -16,38 +16,45 @@ interface TabConfig {
   id: NavTabId;
   label: string;
   route: string;
-  iconActive: keyof typeof Ionicons.glyphMap;
-  iconInactive: keyof typeof Ionicons.glyphMap;
+  iconActive: keyof typeof MaterialCommunityIcons.glyphMap;
+  iconInactive: keyof typeof MaterialCommunityIcons.glyphMap;
 }
 
 const TABS: TabConfig[] = [
   {
     id: 'home',
-    label: 'Trang Chủ',
+    label: 'Tổng quan',
     route: '/(tabs)',
     iconActive: 'home',
     iconInactive: 'home-outline',
   },
   {
     id: 'sims',
-    label: 'Kho SIM',
+    label: 'Xác thực SIM',
     route: '/(tabs)/sims',
-    iconActive: 'phone-portrait',
-    iconInactive: 'phone-portrait-outline',
+    iconActive: 'sim',
+    iconInactive: 'sim-outline',
+  },
+  {
+    id: 'contracts',
+    label: 'Bằng chứng',
+    route: '/(tabs)/contracts',
+    iconActive: 'file-document',
+    iconInactive: 'file-document-outline',
   },
   {
     id: 'wallet',
-    label: 'Ví Tiền',
+    label: 'Ví tiền',
     route: '/(tabs)/wallet',
     iconActive: 'wallet',
     iconInactive: 'wallet-outline',
   },
   {
     id: 'account',
-    label: 'Cá Nhân',
+    label: 'Định danh',
     route: '/(tabs)/account',
-    iconActive: 'person',
-    iconInactive: 'person-outline',
+    iconActive: 'account',
+    iconInactive: 'account-outline',
   },
 ];
 
@@ -57,6 +64,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12) + 6;
 
   const handleTabPress = (route: string) => {
     router.replace(route as any);
@@ -65,8 +73,10 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   return (
     <View
       style={[
-        styles.container,
-        { paddingBottom: Math.max(insets.bottom, 8) },
+        styles.floatingContainer,
+        {
+          bottom: bottomOffset,
+        },
         style,
       ]}
     >
@@ -74,28 +84,24 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           const iconName = isActive ? tab.iconActive : tab.iconInactive;
-          const tintColor = isActive ? Colors.primary : Colors.textMuted;
 
           return (
             <TouchableOpacity
               key={tab.id}
               style={styles.tabButton}
               onPress={() => handleTabPress(tab.route)}
-              activeOpacity={0.7}
-              hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+              activeOpacity={0.8}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={tab.label}
             >
-              <View style={[styles.iconContainer, isActive && styles.iconActiveContainer]}>
-                <Ionicons name={iconName} size={22} color={tintColor} />
+              <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
+                <MaterialCommunityIcons
+                  name={iconName}
+                  size={22}
+                  color={isActive ? '#FFFFFF' : Colors.textMuted}
+                />
               </View>
-              <Text
-                style={[
-                  styles.tabLabel,
-                  { color: tintColor },
-                  isActive && styles.tabLabelActive,
-                ]}
-              >
-                {tab.label}
-              </Text>
             </TouchableOpacity>
           );
         })}
@@ -105,45 +111,49 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-    paddingTop: Spacing.xs + 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 8,
+  floatingContainer: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    height: 64,
+    borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 23, 67, 0.08)',
+    shadowColor: '#001743',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 20,
+    elevation: 12,
+    justifyContent: 'center',
+    zIndex: 99,
   },
   innerRow: {
+    flex: 1,
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',
-    height: 50,
+    paddingHorizontal: 8,
   },
   tabButton: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    height: 64,
   },
-  iconContainer: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.md,
+  iconPill: {
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconActiveContainer: {
-    backgroundColor: 'rgba(30, 58, 138, 0.08)',
-  },
-  tabLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  tabLabelActive: {
-    fontWeight: '800',
-    color: Colors.primary,
+  iconPillActive: {
+    backgroundColor: Colors.navy,
+    shadowColor: Colors.navy,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
   },
 });

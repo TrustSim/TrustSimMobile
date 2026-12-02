@@ -23,8 +23,34 @@ export type WalletStatus = 'ACTIVE' | 'FROZEN' | 'LOCKED';
 export type WalletTransactionType = 'TOP_UP' | 'WITHDRAW';
 export type TransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 export type OwnershipStatus = 'UNVERIFIED' | 'ACTIVE' | 'ENDED' | 'DISPUTED' | 'REVOKED';
-export type ContractStatus = 'DRAFT' | 'PENDING_BUYER_SIGNATURE' | 'PENDING_SELLER_SIGNATURE' | 'FULLY_SIGNED' | 'CANCELLED' | 'EXPIRED';
-export type TradeTransactionStatus = 'PendingEscrow' | 'PendingContractSigning' | 'PendingTransfer' | 'Completed' | 'Cancelled' | 'Disputed';
+export type ContractStatus =
+  | 'DRAFT'
+  | 'PENDING_SIGNATURE'
+  | 'PARTIALLY_SIGNED'
+  | 'PENDING_BUYER_SIGNATURE'
+  | 'PENDING_SELLER_SIGNATURE'
+  | 'FULLY_SIGNED'
+  | 'OFFLINE_PROCESSING'
+  | 'PENDING_VERIFICATION'
+  | 'COMPLETED'
+  | 'DISPUTED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | string;
+export type TradeTransactionStatus =
+  | 'PendingEscrow'
+  | 'PendingSignature'
+  | 'PendingContractSigning'
+  | 'PendingTransfer'
+  | 'PendingVerification'
+  | 'Completed'
+  | 'Cancelled'
+  | 'Cancelled_EscrowTimeout'
+  | 'Cancelled_SigningTimeout'
+  | 'Cancelled_TransferTimeout'
+  | 'Cancelled_ByAdmin'
+  | 'Disputed'
+  | string;
 export type SimOwnershipSortByLegacy = 'CreatedDate_Desc' | 'CreatedDate_Asc' | 'AssignedDate_Desc' | 'Status_Desc';
 
 export enum SortOrder {
@@ -134,6 +160,7 @@ export interface UserProfileDto {
   identityNumber?: string;
   dateOfBirth?: string;
   verificationStatus: VerificationStatus;
+  verifiedAt?: string;
   role: string;
   isActive: boolean;
   walletBalance: number;
@@ -145,6 +172,7 @@ export interface WalletDto {
   userAccountId: string;
   availableBalance: number;
   lockedBalance: number;
+  escrowBalance?: number;
   totalBalance: number;
   walletStatus: WalletStatus;
   lockVersion: number;
@@ -213,7 +241,10 @@ export interface WithdrawRequestDto {
 }
 
 // eKYC Types
+export interface EkycReviewedData { fullName: string; identityNumber: string; dateOfBirth: string; address: string; }
 export interface EkycSubmitResultDto {
+  reviewVersion: string;
+  reviewExpiresAt?: string;
   verificationId: string;
   userProfileId: string;
   verificationStatus: VerificationStatus;
@@ -231,6 +262,9 @@ export interface EkycSubmitResultDto {
 }
 
 export interface KycStatusDto {
+  reviewedData?: EkycReviewedData;
+  userConfirmedAt?: string;
+  reviewExpiresAt?: string;
   id?: string;
   userProfileId?: string;
   userAccountId?: string;
@@ -286,6 +320,27 @@ export interface SimRegisterRequestDto {
   carrierId?: string;
 }
 
+export interface TradeTransactionDto {
+  id: string;
+  tradeTransactionCode: string;
+  auctionId?: string;
+  buyerId?: string;
+  buyerName?: string;
+  sellerId?: string;
+  sellerName?: string;
+  simNumberId?: string;
+  simPhoneNumber?: string;
+  escrowAmount?: number;
+  status: TradeTransactionStatus;
+  escrowStatus?: string;
+  escrowDeadline?: string;
+  signingDeadline?: string;
+  transferDeadline?: string;
+  liquidationDeadline?: string;
+  completedAt?: string;
+  createdDate?: string;
+}
+
 // Contract & Handover Types
 export interface ContractPreviewDto {
   tradeId: string;
@@ -293,6 +348,8 @@ export interface ContractPreviewDto {
   tradeCode?: string;
   contractId?: string;
   contractStatus: ContractStatus;
+  isFullySigned?: boolean;
+  isAutoEnforced?: boolean;
   buyerFullName?: string;
   buyerName?: string;
   buyerSigned: boolean;
@@ -305,6 +362,12 @@ export interface ContractPreviewDto {
   documentPdfUrl?: string | null;
   pdfDocumentUrl?: string | null;
   winningNoticeUrl?: string;
+  winningNoticeHash?: string;
+  liquidationDocumentUrl?: string;
+  liquidationDocumentHash?: string;
+  signingDeadline?: string | null;
+  transferDeadline?: string | null;
+  liquidationDeadline?: string | null;
   simPhoneNumber?: string;
   simNumber?: string;
   escrowAmount?: number;
@@ -348,6 +411,10 @@ export interface ContractIntegrityResultDto {
 }
 
 export interface TransferProofDto {
+  proofType?: 'SELLER_HANDOVER' | 'BUYER_RECEIPT';
+  rejectionReason?: string | null;
+  withdrawnAt?: string | null;
+  images?: { id: string; imageUrl: string; fileName: string }[];
   id?: string;
   proofImageUrl?: string;
   imageUrl?: string;
@@ -359,6 +426,8 @@ export interface TransferProofDto {
 }
 
 export interface SimTransferProgressDto {
+  hasPendingSellerProof?: boolean;
+  hasPendingBuyerProof?: boolean;
   tradeId: string;
   tradeTransactionCode?: string;
   tradeCode?: string;
@@ -382,6 +451,7 @@ export interface SimTransferProgressDto {
   platformFeeAmount?: number;
   netSellerPayout?: number;
   completedAt?: string;
+  liquidationDocumentUrl?: string;
   message?: string;
 }
 
@@ -397,3 +467,96 @@ export interface SimTransferConfirmResultDto {
   completedAt?: string;
   message?: string;
 }
+
+// Dispute & Evidence Types
+export type DisputeStatus = 'OPEN' | 'INVESTIGATING' | 'RESOLVED_FAVOR_BUYER' | 'RESOLVED_FAVOR_SELLER' | 'REJECTED';
+
+export interface DisputeTicketDto {
+  id: string;
+  tradeTransactionId: string;
+  tradeTransactionCode?: string;
+  simPhoneNumber?: string;
+  complainantId: string;
+  complainantName: string;
+  reason: string;
+  status: DisputeStatus;
+  resolvedByAdminId?: string | null;
+  adminResolutionNotes?: string | null;
+  createdDate: string;
+}
+
+export interface CreateDisputeRequestDto {
+  tradeTransactionId: string;
+  reason: string;
+  createRequestId?: string;
+  category?: string;
+  assetIds?: string[];
+}
+
+// AI Valuation Types
+export interface SimValuationDto {
+  valuationId: string;
+  simNumberId?: string;
+  phoneNumber: string;
+  formattedNumber?: string;
+  suggestedPrice: number;
+  minPrice: number;
+  maxPrice: number;
+  retailPrice?: number;
+  p2pPrice?: number;
+  dealerPrice?: number;
+  totalPoints?: number;
+  prefixGroup?: string;
+  middleGroup?: string;
+  tailGroup?: string;
+  confidenceScore: number;
+  baselinePrice?: number;
+  marketMultiplier?: number;
+  detectedRhythmName?: string;
+  detectedCategories?: string[];
+  valuationReasoning: string;
+  fengShuiAnalysis?: string;
+  aiModelName?: string;
+  appliedToSim?: boolean;
+  createdDate?: string;
+}
+
+// Notification Types
+export type NotificationType =
+  | 'SYSTEM_ALERT'
+  | 'AUCTION_WON'
+  | 'AUCTION_LOST'
+  | 'AUCTION_SELLER_CONFIRMATION_REQUIRED'
+  | 'AUCTION_RUNNER_UP_OFFERED'
+  | 'AUCTION_DEPOSIT_REFUNDED'
+  | 'AUCTION_DEPOSIT_FORFEITED'
+  | 'AUCTION_FAILED'
+  | 'WALLET_TOPUP_SUCCESS'
+  | 'WALLET_WITHDRAWAL_COMPLETED'
+  | 'TRADE_TRANSFERRING_SIM'
+  | 'CONTRACT_SIGNING_REQUIRED'
+  | 'CONTRACT_FULLY_SIGNED'
+  | 'SELLER_SIGNING_TIMEOUT_AUTO_ENFORCED'
+  | string;
+
+export interface NotificationDto {
+  id: string;
+  userId: string;
+  title: string;
+  content: string;
+  notificationType: NotificationType;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  metadataJson?: string | null;
+  actionUrl?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdDate: string;
+}
+
+export interface NotificationQueryFilter {
+  isRead?: boolean;
+  pageIndex?: number;
+  pageSize?: number;
+}
+

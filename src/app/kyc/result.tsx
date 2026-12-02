@@ -1,105 +1,119 @@
-import React, { useCallback } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge } from '../../components/Badge';
-import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
-import { Colors, Spacing } from '../../constants/theme';
+import { VerificationStatusBadge } from '../../components/trust/VerificationStatusBadge';
+import { useAuth } from '../../context/AuthContext';
+import { kycService } from '../../services/kycService';
+import type { KycStatusDto } from '../../types';
+import { BorderRadius, Colors, Shadows, Spacing } from '../../constants/theme';
 
 export default function KycResultScreen() {
   const router = useRouter();
-  const { fullName, identityNumber, score, status } = useLocalSearchParams<{
-    fullName: string;
-    identityNumber: string;
-    score: string;
-    status: string;
-  }>();
+  const { user } = useAuth();
+  const [result, setResult] = useState<KycStatusDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const status = String(result?.verificationStatus ?? '').toUpperCase();
+  const verified = status === 'VERIFIED' || status === '1';
+  const rejected = status === 'REJECTED' || status === '2';
+  const expired = status === 'EXPIRED' || status === '3' || (!!result?.reviewExpiresAt && !result.userConfirmedAt && Date.parse(result.reviewExpiresAt) <= Date.now());
+  const draft = !!result?.reviewExpiresAt && !result.userConfirmedAt;
+  const fullName = result?.reviewedData?.fullName || result?.fullName;
+  const identityNumber = result?.reviewedData?.identityNumber || result?.identityNumber;
+  const title = verified ? 'Đã xác thực danh tính' : rejected ? 'Hồ sơ chưa được chấp nhận' : expired ? 'Hồ sơ đã hết hạn' : draft ? 'Bạn chưa gửi xác nhận' : 'Hồ sơ đang chờ đối soát';
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setLoading(true); setError(''); setResult(null);
+    kycService.getKycStatus().then(response => {
+      if (!response.success || !response.data) throw new Error('Không tải được trạng thái hồ sơ.');
+      if (active) setResult(response.data);
+    }).catch(() => { if (active) setError('Không tải được trạng thái. Vui lòng quay lại hồ sơ để kiểm tra.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user?.userId]));
 
-  // Guarantee portrait orientation when entering this screen
   useFocusEffect(
     useCallback(() => {
-      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => { });
     }, [])
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Success Icon */}
-        <View style={styles.celebrationCircle}>
-          <Ionicons name="shield-checkmark" size={60} color={Colors.textInverse} />
+        <SafeAreaView edges={['top']} style={styles.safeArea}>
+          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            {/* Success Icon */}
+            <View style={styles.celebrationCircle}>
+              <MaterialCommunityIcons name={verified ? "shield-check" : "clock-outline"} size={56} color="#fff" />
+            </View>
+
+            <Text style={styles.title}>{loading ? "Đang kiểm tra trạng thái…" : error ? "Chưa kiểm tra được trạng thái" : title}</Text>
+            {loading && <ActivityIndicator color={Colors.navy} />}
+            {!!error && <Text accessibilityRole="alert" style={styles.subtitle}>{error}</Text>}
+            <Text style={styles.subtitle}>
+              {verified ? "Thông tin định danh đã được xác minh." : rejected ? result?.rejectionReason || "Vui lòng kiểm tra và nộp lại giấy tờ." : "Thông tin định danh chỉ được cập nhật sau khi hồ sơ được duyệt."}
+            </Text>
+
+        <VerificationStatusBadge
+              status={verified ? "verified" : rejected ? "rejected" : "pending"}
+              label={verified ? "Đã xác thực" : rejected ? "Chưa được chấp nhận" : "Chưa hoàn tất xác minh"}
+              style={styles.badge}
+            />
+
+              {/* Thẻ chi tiết thông tin trích xuất */}
+              <View style={styles.infoCard}>
+                <Text style={styles.cardHeader}>Thông tin đã gửi</Text>
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Họ và tên:</Text>
+                  <Text style={styles.infoValBold}>{fullName || '—'}</Text>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Số CCCD định danh:</Text>
+                  <Text style={styles.infoValBold}>
+                    {identityNumber ? `•••• •••• ${identityNumber.slice(-4)}` : '—'}
+                  </Text>
+                </View>
+
+                <View style={styles.divider} />
+
+          </View>
+
+            {/* Thẻ thông báo tài khoản sẵn sàng */}
+            <View style={styles.pkiCard}>
+              <View style={styles.pkiHeader}>
+                <MaterialCommunityIcons name="check-decagram" size={20} color={Colors.success} />
+                <Text style={styles.pkiTitle}>Trạng thái hồ sơ & chữ ký số</Text>
+              </View>
+              <Text style={styles.pkiDesc}>
+                Định danh và chứng thư ký số là hai bước riêng. Khi ký hợp đồng, hệ thống sẽ kiểm tra trạng thái VNPT SmartCA của bạn.
+              </Text>
         </View>
 
-        <Text style={styles.title}>XÁC MINH DANH TÍNH THÀNH CÔNG!</Text>
-        <Text style={styles.subtitle}>
-          Thông tin Căn cước công dân và hình ảnh của bạn đã được đối chiếu chính xác.
-        </Text>
+        {/* Nút hành động */}
+        <TouchableOpacity
+          style={styles.primaryBtn}
+          onPress={() => router.replace('/(tabs)/account')}
+          activeOpacity={0.85}
+        >
+          <MaterialCommunityIcons name="account-outline" size={20} color="#fff" />
+          <Text style={styles.primaryBtnText}>Xem Hồ Sơ Tài Khoản</Text>
+        </TouchableOpacity>
 
-        <Badge
-          status={status || 'VERIFIED'}
-          label="ĐÃ XÁC THỰC CHÍNH CHỦ"
-          style={styles.badge}
-        />
-
-        {/* Extracted Details Card */}
-        <Card style={styles.infoCard}>
-          <Text style={styles.cardHeader}>THÔNG TIN XÁC THỰC CĂN CƯỚC</Text>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Họ và tên chủ thẻ:</Text>
-            <Text style={styles.infoValBold}>{fullName || '—'}</Text>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Số CCCD định danh:</Text>
-            <Text style={styles.infoValBold}>{identityNumber || '—'}</Text>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Độ tương đồng khuôn mặt:</Text>
-            <Text style={[styles.infoValBold, { color: Colors.success }]}>
-              {score ? `${parseFloat(score).toFixed(1)}% (Rất tốt)` : 'Đạt yêu cầu'}
-            </Text>
-          </View>
-        </Card>
-
-        {/* Certificate Issuance Notice */}
-        <Card style={styles.pkiCard}>
-          <View style={styles.pkiHeader}>
-            <Ionicons name="shield-checkmark" size={20} color={Colors.primary} />
-            <Text style={styles.pkiTitle}>Tài Khoản Đã Sẵn Sàng Giao Dịch</Text>
-          </View>
-          <Text style={styles.pkiDesc}>
-            Chữ ký số và phương thức bảo mật tài khoản đã được kích hoạt thành công.
-            Bạn có thể tham gia ký hợp đồng mua bán và giao dịch SIM an toàn trên hệ thống.
-          </Text>
-        </Card>
-
-        {/* Action Buttons */}
-        <Button
-          title="VỀ KHO SIM CỦA TÔI"
-          variant="primary"
-          size="lg"
-          onPress={() => router.replace('/(tabs)/sims')}
-          style={styles.actionBtn}
-        />
-
-        <Button
-          title="Về Trang Chủ"
-          variant="ghost"
-          size="md"
+        <TouchableOpacity
+          style={styles.secondaryBtn}
           onPress={() => router.replace('/(tabs)')}
-          style={{ marginTop: Spacing.xs }}
-        />
-      </ScrollView>
-    </SafeAreaView>
+        activeOpacity={0.7}
+        >
+        <Text style={styles.secondaryBtnText}>Về Trang Chủ</Text>
+      </TouchableOpacity>
+    </ScrollView>
+    </SafeAreaView >
   );
 }
 
@@ -109,45 +123,46 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    padding: Spacing.lg,
+    padding: Spacing.xl,
     alignItems: 'center',
+    paddingBottom: Spacing.xxxl,
   },
   celebrationCircle: {
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: Colors.success,
+    backgroundColor: Colors.navy,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.lg,
-    marginBottom: Spacing.md,
-    shadowColor: Colors.success,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 8,
+    marginBottom: Spacing.lg,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: Colors.text,
+    fontSize: 22,
+    fontWeight: '800',
+    color: Colors.navy,
     textAlign: 'center',
+    marginBottom: Spacing.xs,
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 14,
     color: Colors.textSecondary,
     textAlign: 'center',
-    marginTop: 4,
-    paddingHorizontal: Spacing.md,
+    lineHeight: 20,
+    marginBottom: Spacing.md,
   },
   badge: {
-    marginTop: Spacing.md,
     marginBottom: Spacing.lg,
   },
   infoCard: {
     width: '100%',
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
     padding: Spacing.lg,
     marginBottom: Spacing.md,
+    ...Shadows.card,
   },
   cardHeader: {
     fontSize: 11,
@@ -159,7 +174,8 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: Spacing.xs,
+    alignItems: 'center',
+    paddingVertical: Spacing.xs + 2,
   },
   infoLabel: {
     fontSize: 13,
@@ -167,8 +183,9 @@ const styles = StyleSheet.create({
   },
   infoValBold: {
     fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
+    fontWeight: '700',
+    color: Colors.navy,
+    fontFamily: 'monospace',
   },
   divider: {
     height: 1,
@@ -177,29 +194,55 @@ const styles = StyleSheet.create({
   },
   pkiCard: {
     width: '100%',
-    backgroundColor: 'rgba(30, 58, 138, 0.06)',
-    borderColor: 'rgba(30, 58, 138, 0.2)',
+    backgroundColor: 'rgba(22, 163, 74, 0.06)',
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
+    borderColor: 'rgba(22, 163, 74, 0.18)',
     padding: Spacing.md,
     marginBottom: Spacing.xl,
   },
   pkiHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: Spacing.xs,
     marginBottom: 4,
   },
   pkiTitle: {
     fontSize: 13,
-    fontWeight: '800',
-    color: Colors.primary,
-    marginLeft: Spacing.xs,
+    fontWeight: '700',
+    color: Colors.navy,
   },
   pkiDesc: {
     fontSize: 12,
     color: Colors.textSecondary,
-    lineHeight: 17,
+    lineHeight: 18,
   },
-  actionBtn: {
-    width: '100%',
-  },
-});
+    primaryBtn: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: Colors.blue,
+      borderRadius: BorderRadius.md,
+      minHeight: 52,
+      marginBottom: Spacing.sm,
+    },
+    primaryBtnText: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: '#fff',
+    },
+    secondaryBtn: {
+      width: '100%',
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: BorderRadius.md,
+      minHeight: 44,
+    },
+    secondaryBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: Colors.textSecondary,
+    },
+  });

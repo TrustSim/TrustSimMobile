@@ -4,7 +4,7 @@
     "slug": "trustsim-mobile",
     "version": "1.0.0",
     "orientation": "default",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/logo/S-White-Logo.png",
     "scheme": "trustsimmobile",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -12,6 +12,7 @@
       "requireFullScreen": true
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -26,6 +27,14 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TrustSim cần truy cập ảnh để bạn chọn giấy tờ chuyển nhượng và nhận SIM.",
+          "cameraPermission": "TrustSim cần camera để chụp giấy tờ chuyển nhượng và nhận SIM.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-splash-screen",
         {

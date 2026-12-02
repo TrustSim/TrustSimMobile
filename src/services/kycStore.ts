@@ -1,4 +1,8 @@
+import type { EkycSubmitResultDto } from '../types';
 class KycStore {
+  review: EkycSubmitResultDto | null = null;
+  reviewUserId: string | null = null;
+  setReview(result: EkycSubmitResultDto, userId: string) { this.review = result; this.reviewUserId = userId; }
   frontUri: string | null = null;
   backUri: string | null = null;
   selfieUri: string | null = null;
@@ -16,6 +20,8 @@ class KycStore {
   }
 
   clear() {
+    this.review = null;
+    this.reviewUserId = null;
     this.frontUri = null;
     this.backUri = null;
     this.selfieUri = null;

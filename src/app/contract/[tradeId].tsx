@@ -4,159 +4,242 @@ import {
   Alert,
   Linking,
   Modal,
-  Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge } from '../../components/Badge';
 import { BiometricPromptModal } from '../../components/BiometricPromptModal';
-import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { Header } from '../../components/Header';
-import { BottomNavBar } from '../../components/BottomNavBar';
 import { SignaturePadModal } from '../../components/SignaturePadModal';
-import { BorderRadius, Colors, Spacing } from '../../constants/theme';
+import { ContractTimeline } from '../../components/trust/ContractTimeline';
+import { VerificationStatusBadge } from '../../components/trust/VerificationStatusBadge';
+import { BorderRadius, Colors, Shadows, Spacing } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
+import { extractErrorMessage } from '../../services/apiClient';
 import { contractService } from '../../services/contractService';
-import { ContractIntegrityResultDto, ContractPreviewDto } from '../../types';
+import { chatService } from '../../services/chatService';
+import { ContractPreviewDto, TradeTransactionDto } from '../../types';
 
 export default function ContractPreviewScreen() {
   const router = useRouter();
   const { tradeId } = useLocalSearchParams<{ tradeId: string }>();
-  const { user } = useAuth();
+  const { user, refreshWallet } = useAuth();
 
   const [contract, setContract] = useState<ContractPreviewDto | null>(null);
+  const [trade, setTrade] = useState<TradeTransactionDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [openingChat, setOpeningChat] = useState(false);
+  const signedThisSessionRef = React.useRef(false);
 
-  // Modal states
-  const [showOtpModal, setShowOtpModal] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
+  const [smartCaStatus, setSmartCaStatus] = useState<{ hasSmartCaCertificate: boolean; activeCertificate: { serviceName: string } | null } | null>(null);
+  const [smartCaTranCode, setSmartCaTranCode] = useState<string | null>(null);
+  const [smartCaLink, setSmartCaLink] = useState<string | null>(null);
   const [signingLoading, setSigningLoading] = useState(false);
-  const [otpError, setOtpError] = useState<string | null>(null);
+  const [signingError, setSigningError] = useState<string | null>(null);
 
-  // Handwritten & Biometric state
-  const [handwrittenSig, setHandwrittenSig] = useState<string | null>(null);
-  const [showSignaturePad, setShowSignaturePad] = useState(false);
-  const [showBiometrics, setShowBiometrics] = useState(false);
+  // Modal xem toàn bộ điều khoản văn bản
+  const [showFullTermsModal, setShowFullTermsModal] = useState(false);
 
-  // Integrity Check result modal
-  const [integrityResult, setIntegrityResult] = useState<ContractIntegrityResultDto | null>(null);
-  const [checkingIntegrity, setCheckingIntegrity] = useState(false);
-
-  const fetchContract = useCallback(async () => {
-    if (!tradeId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await contractService.preview(tradeId);
-      if (res.success && res.data) {
-        setContract(res.data);
-      } else {
-        setContract(null);
+  const fetchContract = useCallback(
+    async (silent = false) => {
+      if (!tradeId) {
+        setLoading(false);
+        return;
       }
-    } catch {
-      setContract(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [tradeId]);
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+
+      try {
+        const [previewRes, tradeRes] = await Promise.allSettled([
+          contractService.preview(tradeId),
+          contractService.getById(tradeId),
+        ]);
+
+        if (
+          previewRes.status === 'fulfilled' &&
+          previewRes.value.success &&
+          previewRes.value.data
+        ) {
+          setContract(previewRes.value.data);
+        } else {
+          setContract(null);
+        }
+
+        if (tradeRes.status === 'fulfilled' && tradeRes.value.success && tradeRes.value.data) {
+          setTrade(tradeRes.value.data);
+        }
+      } catch {
+        setContract(null);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [tradeId]
+  );
 
   useEffect(() => {
     fetchContract();
   }, [fetchContract]);
 
-  const handleStartSign = async () => {
-    setShowOtpModal(true);
-    setOtpError(null);
-    try {
-      await contractService.sendOtp(contract?.tradeId || tradeId || '');
-    } catch {
-      // Ignored
+  useFocusEffect(useCallback(() => {
+    if (!signedThisSessionRef.current || !tradeId || !contract) return;
+    if (contract.isFullySigned || contract.contractStatus === 'FULLY_SIGNED' || (contract.buyerSigned && contract.sellerSigned)) {
+      signedThisSessionRef.current = false;
+      router.replace(`/handover/${tradeId}`);
+      return;
     }
-  };
+    const timer = setInterval(() => { void fetchContract(true); }, 10000);
+    return () => clearInterval(timer);
+  }, [contract, tradeId, fetchContract, router]));
 
-  const handleConfirmSign = async (authMethod: 'OTP' | 'BIOMETRIC' = 'OTP') => {
-    if (!otpCode || otpCode.length < 6) {
-      setOtpError('Vui lòng nhập đủ 6 chữ số mã OTP nhận qua Email.');
+  const pendingStorageKey = React.useMemo(() => {
+    const id = (contract?.tradeId || tradeId || '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    return id ? `smartca_pending_${id}` : null;
+  }, [contract?.tradeId, tradeId]);
+
+  const persistPendingSmartCa = useCallback(async (tranCode: string | null, deepLinkUrl: string | null, expiredInSeconds = 300) => {
+    if (!pendingStorageKey) return;
+    try {
+      if (!tranCode) {
+        await SecureStore.deleteItemAsync(pendingStorageKey);
+        return;
+      }
+      const expiresAt = Date.now() + Math.max(30, expiredInSeconds) * 1000;
+      await SecureStore.setItemAsync(
+        pendingStorageKey,
+        JSON.stringify({ tranCode, deepLinkUrl, expiresAt })
+      );
+    } catch {
+      // Ignore secure storage error on unsupported environments
+    }
+  }, [pendingStorageKey]);
+
+  useEffect(() => {
+    void contractService.smartCaStatus().then(res => setSmartCaStatus(res.data ?? null)).catch(() => setSmartCaStatus(null));
+  }, []);
+
+  useEffect(() => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId) return;
+    const isContractDone = Boolean(
+      contract?.isFullySigned ||
+      contract?.contractStatus === 'FULLY_SIGNED' ||
+      (contract?.buyerSigned && contract?.sellerSigned)
+    );
+    if (isContractDone) {
+      setSmartCaTranCode(null);
+      setSmartCaLink(null);
+      void persistPendingSmartCa(null, null);
       return;
     }
 
-    setOtpError(null);
-    setSigningLoading(true);
-    try {
-      const res = await contractService.sign(
-        contract?.tradeId || tradeId || '',
-        otpCode,
-        handwrittenSig || undefined,
-        handwrittenSig ? 'BIOMETRIC_AND_OTP' : authMethod
-      );
-
-      setShowOtpModal(false);
-      setShowBiometrics(false);
-
-      if (res.success) {
-        Alert.alert(
-          'Ký Hợp Đồng Thành Công!',
-          'Hợp đồng đã được cả 2 bên ký xác nhận thành công và có đầy đủ hiệu lực pháp lý.',
-          [
-            {
-              text: 'Xem Tiến Trình Bàn Giao',
-              onPress: () => router.push(`/handover/${contract?.tradeId || tradeId}`),
-            },
-          ]
-        );
-        fetchContract();
-      } else {
-        throw new Error(res.message || 'Ký số thất bại');
+    let cancelled = false;
+    (async () => {
+      if (pendingStorageKey) {
+        try {
+          const raw = await SecureStore.getItemAsync(pendingStorageKey);
+          if (!cancelled && raw) {
+            const saved = JSON.parse(raw) as { tranCode?: string; deepLinkUrl?: string; expiresAt?: number };
+            if (saved.tranCode && saved.expiresAt && saved.expiresAt > Date.now()) {
+              setSmartCaTranCode(saved.tranCode);
+              setSmartCaLink(saved.deepLinkUrl || `vnptsmartca://sign?tranCode=${saved.tranCode}`);
+            } else {
+              await SecureStore.deleteItemAsync(pendingStorageKey);
+            }
+          }
+        } catch {
+          // Ignore malformed entry
+        }
       }
-    } catch {
-      setShowOtpModal(false);
-      Alert.alert(
-        'Lỗi ký hợp đồng',
-        'Không thể hoàn tất ký hợp đồng vào lúc này. Vui lòng kiểm tra lại kết nối mạng và thử lại.'
-      );
+
+      try {
+        const serverRes = await contractService.getPendingSmartCaSign(targetId);
+        if (cancelled) return;
+        const pending = serverRes.data;
+        if (pending && pending.tranCode && !pending.isCompletedImmediately) {
+          setSmartCaTranCode(pending.tranCode);
+          setSmartCaLink(pending.deepLinkUrl);
+          await persistPendingSmartCa(pending.tranCode, pending.deepLinkUrl, pending.expiredInSeconds ?? 300);
+        } else {
+          setSmartCaTranCode(null);
+          setSmartCaLink(null);
+          await persistPendingSmartCa(null, null);
+        }
+      } catch {
+        // Keep local restored pending state if offline/transient error
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [contract?.tradeId, contract?.isFullySigned, contract?.contractStatus, contract?.buyerSigned, contract?.sellerSigned, tradeId, pendingStorageKey, persistPendingSmartCa]);
+
+  const handleStartSmartCa = async () => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId || signingLoading) return;
+    setSigningLoading(true);
+    setSigningError(null);
+    try {
+      const status = await contractService.smartCaStatus();
+      setSmartCaStatus(status.data ?? null);
+      if (!status.data?.hasSmartCaCertificate) throw new Error('Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.');
+      const res = await contractService.initiateSmartCaSign(targetId);
+      if (!res.data) throw new Error(res.message || 'Không thể gửi yêu cầu ký.');
+      if (res.data.isCompletedImmediately) {
+        setSmartCaTranCode(null);
+        setSmartCaLink(null);
+        await persistPendingSmartCa(null, null);
+        await fetchContract(true);
+      } else {
+        setSmartCaTranCode(res.data.tranCode);
+        setSmartCaLink(res.data.deepLinkUrl);
+        await persistPendingSmartCa(res.data.tranCode, res.data.deepLinkUrl, res.data.expiredInSeconds ?? 300);
+        if (res.data.deepLinkUrl) await Linking.openURL(res.data.deepLinkUrl);
+      }
+    } catch (err) {
+      setSigningError(extractErrorMessage(err));
     } finally {
       setSigningLoading(false);
     }
   };
 
-  const handleVerifyIntegrity = async () => {
-    setCheckingIntegrity(true);
+  const handleCheckSmartCa = async () => {
+    const targetId = contract?.tradeId || tradeId || '';
+    if (!targetId || !smartCaTranCode || signingLoading) return;
+    setSigningLoading(true);
+    setSigningError(null);
     try {
-      const sampleHash =
-        contract?.documentHash ||
-        '7f9fad1c0e5a83b275c4e976ec4e0626a23531b79f83526d11f71a938c0f5f84';
-      const res = await contractService.verifyIntegrity(
-        contract?.tradeId || tradeId || '',
-        sampleHash
-      );
-      if (res.success && res.data) {
-        setIntegrityResult(res.data);
-      } else {
-        Alert.alert('Thông báo', 'Không thể xác thực tính toàn vẹn của hợp đồng vào lúc này.');
-      }
-    } catch {
-      Alert.alert('Thông báo', 'Không thể kết nối máy chủ để kiểm tra tính toàn vẹn.');
+      const res = await contractService.checkSmartCaSign(targetId, smartCaTranCode);
+      if (!res.success) throw new Error(res.message || 'SmartCA chưa xác nhận chữ ký.');
+      setSmartCaTranCode(null);
+      setSmartCaLink(null);
+      await persistPendingSmartCa(null, null);
+      signedThisSessionRef.current = true;
+      await Promise.allSettled([fetchContract(true), refreshWallet()]);
+      if (res.data?.isFullySigned) router.replace(`/handover/${targetId}`);
+    } catch (err) {
+      setSigningError(extractErrorMessage(err));
     } finally {
-      setCheckingIntegrity(false);
+      setSigningLoading(false);
     }
   };
 
   if (loading && !contract) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <Header title="Hợp Đồng Chuyển Nhượng SIM" showBack onBack={() => router.back()} showHome />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={{ marginTop: Spacing.md, color: Colors.textSecondary }}>Đang tải hợp đồng...</Text>
+      <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <Header title="Hợp Đồng Chuyển Nhượng" showBack onBack={() => router.back()} />
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={Colors.blue} />
+          <Text style={styles.loadingText}>Đang tải hợp đồng điện tử...</Text>
         </View>
       </SafeAreaView>
     );
@@ -164,309 +247,339 @@ export default function ContractPreviewScreen() {
 
   if (!loading && !contract) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <Header title="Hợp Đồng Chuyển Nhượng SIM" showBack onBack={() => router.back()} showHome />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: Spacing.xl }}>
-          <Ionicons name="document-text-outline" size={60} color={Colors.border} />
-          <Text style={{ fontSize: 17, fontWeight: '700', color: Colors.text, marginTop: Spacing.md }}>
-            Không tìm thấy thông tin hợp đồng
-          </Text>
-          <Text style={{ fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: 4 }}>
+      <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <Header title="Hợp Đồng Chuyển Nhượng" showBack onBack={() => router.back()} />
+        <View style={styles.centerBox}>
+          <MaterialCommunityIcons name="file-document-outline" size={56} color={Colors.textMuted} />
+          <Text style={styles.notFoundTitle}>Không tìm thấy thông tin hợp đồng</Text>
+          <Text style={styles.notFoundDesc}>
             Hợp đồng này không tồn tại hoặc bạn chưa có quyền truy cập.
           </Text>
-          <Button
-            title="Quay Lại"
-            variant="outline"
-            onPress={() => router.back()}
-            style={{ marginTop: Spacing.xl, minWidth: 140 }}
-          />
+          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+            <Text style={styles.backBtnText}>Quay Lại</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
   }
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <Header title="Hợp Đồng Chuyển Nhượng SIM" showBack onBack={() => router.back()} showHome />
+  const isFullySigned = Boolean(
+    contract?.isFullySigned ||
+    contract?.contractStatus === 'FULLY_SIGNED' ||
+    (contract?.buyerSigned && contract?.sellerSigned)
+  );
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Header Summary */}
-        <Card style={styles.summaryCard}>
-          <View style={styles.summaryTopRow}>
-            <View>
-              <Text style={styles.tradeCode}>{contract?.tradeTransactionCode || contract?.tradeCode || 'TRD-20261021-001'}</Text>
-              <Text style={styles.simNumber}>{contract?.simPhoneNumber || contract?.simNumber || '0909.999.999'}</Text>
+  const currentUserId = (user?.userId || '').toLowerCase();
+  const isBuyer = Boolean(
+    currentUserId && trade?.buyerId && trade.buyerId.toLowerCase() === currentUserId
+  );
+  const isSeller = Boolean(
+    currentUserId && trade?.sellerId && trade.sellerId.toLowerCase() === currentUserId
+  );
+  const openPartyChat = async () => {
+    const targetUserId = isBuyer ? trade?.sellerId : isSeller ? trade?.buyerId : undefined;
+    if (!targetUserId || !isFullySigned || openingChat) return;
+    setOpeningChat(true);
+    try {
+      const conversation = await chatService.direct(targetUserId);
+      router.push({ pathname: '/messages/[id]', params: { id: conversation.id } });
+    } catch (error) {
+      Alert.alert('Không thể mở hội thoại', extractErrorMessage(error));
+    } finally {
+      setOpeningChat(false);
+    }
+  };
+
+  // Xác định người dùng hiện tại đã ký hay chưa
+  const hasCurrentUserSigned = isBuyer
+    ? Boolean(contract?.buyerSigned)
+    : isSeller
+      ? Boolean(contract?.sellerSigned)
+      : isFullySigned;
+
+  const canCurrentUserSign = !isFullySigned && !hasCurrentUserSigned;
+
+  const timelineStatus =
+    trade?.status === 'Completed'
+      ? 'Completed'
+      : isFullySigned || trade?.status === 'PendingTransfer'
+        ? 'PendingTransfer'
+        : 'PendingSignature';
+
+  const formatSignedTime = (iso?: string | null) => {
+    if (!iso) return null;
+    return new Date(iso).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  };
+
+  return (
+    <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <Header title="Hợp Đồng Chuyển Nhượng" showBack onBack={() => router.back()} />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchContract(true)}
+            tintColor={Colors.navy}
+          />
+        }
+      >
+        {/* Tiến trình thực hiện trực quan */}
+        <View style={styles.timelineCard}>
+          <Text style={styles.sectionSmallTitle}>TIẾN TRÌNH GIAO DỊCH CHUYỂN NHƯỢNG</Text>
+          <ContractTimeline status={timelineStatus} style={{ marginTop: Spacing.sm }} />
+        </View>
+
+        {/* Thẻ tóm tắt thông tin hợp đồng */}
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryHeader}>
+            <View style={{ flex: 1, paddingRight: Spacing.sm }}>
+              <Text style={styles.tradeCode}>
+                MÃ GIAO DỊCH: #{contract?.tradeTransactionCode || contract?.tradeCode || trade?.tradeTransactionCode}
+              </Text>
+              <Text style={styles.simNumber}>
+                {contract?.simPhoneNumber || contract?.simNumber || trade?.simPhoneNumber || 'SIM Chuyển nhượng'}
+              </Text>
             </View>
-            <Badge
-              status={contract?.contractStatus || 'PENDING_BUYER_SIGNATURE'}
+            <VerificationStatusBadge
+              status={isFullySigned ? 'verified' : hasCurrentUserSigned ? 'checking' : 'pending'}
               label={
-                contract?.contractStatus === 'FULLY_SIGNED'
-                  ? 'ĐÃ KÝ ĐỦ 2 BÊN'
-                  : 'CHỜ BÊN MUA KÝ'
+                isFullySigned
+                  ? 'Đã ký đủ 2 bên'
+                  : hasCurrentUserSigned
+                    ? 'Chờ đối phương ký'
+                    : 'Chờ bạn ký SmartCA'
               }
             />
           </View>
 
-          <View style={styles.summaryDivider} />
+          <View style={styles.divider} />
 
+          {/* Chi tiết điều khoản tóm tắt */}
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Số tiền ký quỹ (Escrow):</Text>
+            <Text style={styles.infoValueBold}>
+              {(contract?.escrowAmount ?? trade?.escrowAmount ?? 0).toLocaleString('vi-VN')} ₫
+            </Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Cơ chế bảo vệ:</Text>
+            <Text style={[styles.infoValue, { color: Colors.success }]}>
+              Sàn giữ trung gian
+            </Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          {/* Các bên tham gia (Hiển thị chuẩn trạng thái ký thực tế của cả Bên Bán và Bên Mua) */}
           <View style={styles.partiesRow}>
-            {/* Seller */}
-            <View style={styles.partyBox}>
-              <Text style={styles.partyRole}>BÊN BÁN (BÊN A)</Text>
-              <Text style={styles.partyName}>{contract?.sellerFullName || contract?.sellerName || 'Bên bán'}</Text>
-              <View style={styles.signedTag}>
-                <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
-                <Text style={styles.signedTagText}>Đã ký</Text>
+            <View style={styles.partyCol}>
+              <View style={styles.partyRoleRow}>
+                <Text style={styles.partyRole}>BÊN BÁN (BÊN A)</Text>
+                {isSeller && (
+                  <View style={styles.selfBadge}>
+                    <Text style={styles.selfBadgeText}>Bạn</Text>
+                  </View>
+                )}
               </View>
-            </View>
-
-            {/* Buyer */}
-            <View style={styles.partyBox}>
-              <Text style={styles.partyRole}>BÊN MUA (BÊN B)</Text>
-              <Text style={styles.partyName}>{contract?.buyerFullName || contract?.buyerName || 'Bên mua'}</Text>
-              {contract?.buyerSigned ? (
+              <Text style={styles.partyName} numberOfLines={1}>
+                {contract?.sellerFullName || contract?.sellerName || trade?.sellerName || 'Bên bán'}
+              </Text>
+              {contract?.sellerSigned ? (
                 <View style={styles.signedTag}>
-                  <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
+                  <MaterialCommunityIcons name="check-circle" size={14} color={Colors.success} />
                   <Text style={styles.signedTagText}>Đã ký</Text>
                 </View>
               ) : (
                 <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
-                  <Ionicons name="time-outline" size={14} color={Colors.warning} />
-                  <Text style={[styles.signedTagText, { color: '#9A3412' }]}>Chờ bạn ký</Text>
+                  <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
+                  <Text style={[styles.signedTagText, { color: Colors.warning }]}>
+                    {isSeller ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
+                  </Text>
                 </View>
               )}
+              {contract?.sellerSignedAt ? (
+                <Text style={styles.signedAtText}>{formatSignedTime(contract.sellerSignedAt)}</Text>
+              ) : null}
             </View>
-          </View>
-        </Card>
 
-        {/* Contract HTML Preview Card */}
-        <Card style={styles.paperCard}>
-          <View style={styles.paperHeader}>
-            <Ionicons name="document-text" size={20} color={Colors.primary} />
-            <Text style={styles.paperTitle}>NỘI DUNG VĂN BẢN HỢP ĐỒNG</Text>
-          </View>
+            <View style={styles.partyDivider} />
 
-          <View style={styles.paperContent}>
-            <Text style={styles.paperText}>
-              {contract?.htmlContent.replace(/<[^>]+>/g, '').trim()}
-            </Text>
-          </View>
-        </Card>
-
-        {/* Handwritten Signature Preview if attached */}
-        {handwrittenSig && (
-          <Card style={styles.sigPreviewCard}>
-            <View style={styles.sigPreviewHeader}>
-              <Ionicons name="pencil" size={16} color={Colors.primary} />
-              <Text style={styles.sigPreviewTitle}>Chữ ký tay điện tử của bạn:</Text>
-            </View>
-            <View style={styles.sigBox}>
-              <Text style={styles.sigPlaceholderText}>
-                ✍️ [Đã đính kèm chữ ký tay]
+            <View style={styles.partyCol}>
+              <View style={styles.partyRoleRow}>
+                <Text style={styles.partyRole}>BÊN MUA (BÊN B)</Text>
+                {isBuyer && (
+                  <View style={styles.selfBadge}>
+                    <Text style={styles.selfBadgeText}>Bạn</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={styles.partyName} numberOfLines={1}>
+                {contract?.buyerFullName || contract?.buyerName || trade?.buyerName || 'Bên mua'}
               </Text>
+              {contract?.buyerSigned ? (
+                <View style={styles.signedTag}>
+                  <MaterialCommunityIcons name="check-circle" size={14} color={Colors.success} />
+                  <Text style={styles.signedTagText}>Đã ký</Text>
+                </View>
+              ) : (
+                <View style={[styles.signedTag, { backgroundColor: Colors.warningLight }]}>
+                  <MaterialCommunityIcons name="clock-outline" size={14} color={Colors.warning} />
+                  <Text style={[styles.signedTagText, { color: Colors.warning }]}>
+                    {isBuyer ? 'Chờ bạn ký SmartCA' : 'Chưa ký'}
+                  </Text>
+                </View>
+              )}
+              {contract?.buyerSignedAt ? (
+                <Text style={styles.signedAtText}>{formatSignedTime(contract.buyerSignedAt)}</Text>
+              ) : null}
             </View>
-          </Card>
+          </View>
+        </View>
+
+        {/* Nút xem điều khoản đầy đủ */}
+        <TouchableOpacity
+          style={styles.viewTermsBtn}
+          onPress={() => setShowFullTermsModal(true)}
+          activeOpacity={0.7}
+        >
+          <MaterialCommunityIcons name="file-eye-outline" size={18} color={Colors.blue} />
+          <Text style={styles.viewTermsText}>Đọc toàn văn điều khoản hợp đồng chuyển nhượng</Text>
+          <MaterialCommunityIcons name="chevron-right" size={18} color={Colors.blue} />
+        </TouchableOpacity>
+
+        {canCurrentUserSign && (
+          <View style={styles.otpSignPanel}>
+            <Text style={styles.otpPanelTitle}>Ký hợp đồng qua VNPT SmartCA</Text>
+            <Text style={styles.otpPanelDesc}>Xác nhận yêu cầu trên ứng dụng SmartCA. Hợp đồng chỉ ghi nhận sau khi máy chủ kiểm tra kết quả ký.</Text>
+            <Text style={styles.otpPanelDesc}>{smartCaStatus?.hasSmartCaCertificate ? `Chứng thư: ${smartCaStatus.activeCertificate?.serviceName || 'VNPT SmartCA'}` : 'Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký.'}</Text>
+            {signingError ? <Text style={styles.modalErrorText}>{signingError}</Text> : null}
+            {!smartCaTranCode ? (
+              <TouchableOpacity style={styles.primaryActionBtn} disabled={!smartCaStatus?.hasSmartCaCertificate || signingLoading} onPress={handleStartSmartCa}>
+                <Text style={styles.primaryActionText}>{signingLoading ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu ký SmartCA'}</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => smartCaLink && Linking.openURL(smartCaLink)}><Text style={styles.secondaryActionText}>Mở ứng dụng SmartCA</Text></TouchableOpacity>
+                <TouchableOpacity style={styles.primaryActionBtn} disabled={signingLoading} onPress={handleCheckSmartCa}><Text style={styles.primaryActionText}>Kiểm tra kết quả ký</Text></TouchableOpacity>
+              </>
+            )}
+          </View>
         )}
 
-        {/* Action Buttons */}
-        {!contract?.buyerSigned ? (
-          <View style={styles.signActionContainer}>
-            <Button
-              title="✍️ KÝ HỢP ĐỒNG BẰNG MÃ OTP"
-              variant="primary"
-              size="lg"
-              onPress={handleStartSign}
-              style={{ marginBottom: Spacing.sm }}
-            />
-
-            <View style={styles.advancedSignRow}>
-              <Button
-                title="Vẽ chữ ký tay"
-                variant="outline"
-                size="sm"
-                icon={<Ionicons name="brush-outline" size={16} color={Colors.primary} />}
-                onPress={() => setShowSignaturePad(true)}
-                style={{ flex: 1, marginRight: Spacing.xs }}
-              />
-              <Button
-                title="Vân Tay / FaceID"
-                variant="outline"
-                size="sm"
-                icon={<Ionicons name="finger-print-outline" size={16} color={Colors.primary} />}
-                onPress={() => setShowBiometrics(true)}
-                style={{ flex: 1 }}
-              />
+        {/* TRẠNG THÁI: Người dùng hiện tại ĐÃ KÝ nhưng đang chờ đối phương ký */}
+        {!isFullySigned && hasCurrentUserSigned && (
+          <View style={styles.waitingCounterpartyCard}>
+            <View style={styles.waitingHeaderRow}>
+              <MaterialCommunityIcons name="clock-check-outline" size={22} color={Colors.blue} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.waitingTitle}>
+                  Chữ ký SmartCA của bạn đã được ghi nhận
+                </Text>
+                <Text style={styles.waitingDesc}>
+                  Đang chờ {isBuyer ? 'Bên Bán' : 'Bên Mua'} hoàn tất ký hợp đồng qua SmartCA. Bước chụp bằng chứng sang tên tại nhà mạng sẽ tự động mở khóa ngay sau khi cả 2 bên ký đủ.
+                </Text>
+              </View>
             </View>
+
+            <TouchableOpacity
+              style={styles.secondaryActionBtn}
+              onPress={() => fetchContract(true)}
+              activeOpacity={0.75}
+            >
+              <MaterialCommunityIcons name="refresh" size={18} color={Colors.navy} />
+              <Text style={styles.secondaryActionText}>Đồng bộ trạng thái ký mới nhất</Text>
+            </TouchableOpacity>
           </View>
-        ) : (
-          <View style={styles.fullySignedActions}>
-            <Button
-              title="TIẾN TRÌNH BÀN GIAO SIM"
-              variant="primary"
-              size="lg"
-              onPress={() => router.push(`/handover/${contract.tradeId}`)}
-              style={{ marginBottom: Spacing.sm }}
-            />
-            <Button
-              title="📄 TẢI HỢP ĐỒNG ĐIỆN TỬ (PDF)"
-              variant="outline"
-              size="md"
-              icon={<Ionicons name="download-outline" size={18} color={Colors.primary} />}
+        )}
+
+        {/* TRẠNG THÁI: CẢ HAI BÊN ĐÃ KÝ XONG -> Mở khóa bước Chụp bằng chứng sang tên */}
+        {isFullySigned && (
+          <View style={styles.actionsContainer}>
+            {(isBuyer || isSeller) && (
+              <TouchableOpacity style={styles.secondaryActionBtn} onPress={openPartyChat} disabled={openingChat} accessibilityRole="button">
+                <MaterialCommunityIcons name="message-text-outline" size={18} color={Colors.navy} />
+                <Text style={styles.secondaryActionText}>{openingChat ? 'Đang mở hội thoại…' : 'Nhắn tin với bên còn lại'}</Text>
+              </TouchableOpacity>
+            )}
+            <View style={styles.certCard}>
+              <MaterialCommunityIcons name="shield-check" size={24} color={Colors.success} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.certTitle}>Hợp đồng đã ký đủ 2 bên & có hiệu lực pháp lý</Text>
+                <Text style={styles.certDesc}>
+                  Văn bản đã được ký qua SmartCA và niêm phong PAdES. Bây giờ hai bên có thể tiến hành sang tên SIM tại nhà mạng và chụp ảnh biên nhận bàn giao.
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={styles.primaryActionBtn}
+              onPress={() => router.push(`/handover/${contract?.tradeId || tradeId}`)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Chuyển sang bước chụp và xem bằng chứng bàn giao SIM"
+            >
+              <MaterialCommunityIcons name="camera-document" size={20} color="#fff" />
+              <Text style={styles.primaryActionText}>
+                Bước Tiếp Theo: Chụp Bằng Chứng Sang Tên
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryActionBtn}
               onPress={() => {
-                const pdfUrl = contract.documentPdfUrl || contract.pdfDocumentUrl;
+                const pdfUrl = contract?.documentPdfUrl || contract?.pdfDocumentUrl;
                 if (pdfUrl) {
                   Linking.openURL(pdfUrl);
                 } else {
-                  Alert.alert('Tải hợp đồng', 'File PDF đang được tải về...');
+                  Alert.alert(
+                    'Đang niêm phong PDF',
+                    'Hệ thống đang đóng dấu chứng thư số PAdES lên tệp PDF. Vui lòng kéo xuống làm mới sau vài giây.'
+                  );
                 }
               }}
-              style={{ marginBottom: Spacing.sm }}
-            />
-            <Button
-              title="🛡️ KIỂM TRA TÍNH TOÀN VẸN HỢP ĐỒNG"
-              variant="secondary"
-              size="sm"
-              loading={checkingIntegrity}
-              onPress={handleVerifyIntegrity}
-            />
+              activeOpacity={0.7}
+            >
+              <MaterialCommunityIcons name="download" size={18} color={Colors.navy} />
+              <Text style={styles.secondaryActionText}>Tải Hợp Đồng Đã Niêm Phong (PDF)</Text>
+            </TouchableOpacity>
           </View>
         )}
       </ScrollView>
 
-      {/* SCR-19: Contract OTP Signing Modal */}
-      <Modal visible={showOtpModal} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.otpModalHeader}>
-              <Ionicons name="lock-closed" size={28} color={Colors.primary} />
-              <Text style={styles.otpModalTitle}>Xác Nhận Ký Hợp Đồng</Text>
-            </View>
-
-            <Text style={styles.otpModalDesc}>
-              Mã OTP xác thực 6 số đã được gửi tới email của bạn:
-            </Text>
-            <Text style={styles.otpEmailHighlighted}>{user?.email || 'email của bạn'}</Text>
-
-            {otpError && (
-              <View style={styles.errorAlert}>
-                <Ionicons name="alert-circle" size={16} color={Colors.danger} />
-                <Text style={styles.errorAlertText}>{otpError}</Text>
-              </View>
-            )}
-
-            <TextInput
-              style={styles.otpInput}
-              value={otpCode}
-              onChangeText={(val) => setOtpCode(val.replace(/[^0-9]/g, '').slice(0, 6))}
-              keyboardType="number-pad"
-              maxLength={6}
-              placeholder="Nhập 6 số OTP..."
-              autoFocus
-            />
-
-            <Text style={styles.legalNotice}>
-              Bằng việc nhập mã OTP, bạn xác nhận đồng ý với toàn bộ điều khoản trong hợp đồng mua bán SIM này.
-            </Text>
-
-            <Button
-              title="XÁC NHẬN KÝ HỢP ĐỒNG"
-              variant="primary"
-              size="lg"
-              loading={signingLoading}
-              onPress={() => handleConfirmSign('OTP')}
-              style={{ marginTop: Spacing.md, width: '100%' }}
-            />
-
-            <Button
-              title="Đóng / Hủy bỏ"
-              variant="ghost"
-              size="sm"
-              onPress={() => setShowOtpModal(false)}
-              style={{ marginTop: Spacing.xs, width: '100%' }}
-            />
+      {/* Modal xem toàn bộ nội dung văn bản hợp đồng */}
+      <Modal visible={showFullTermsModal} animationType="slide">
+        <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
+          <View style={styles.modalFullHeader}>
+            <Text style={styles.modalFullTitle}>Chi Tiết Văn Bản Hợp Đồng</Text>
+            <TouchableOpacity
+              onPress={() => setShowFullTermsModal(false)}
+              style={styles.modalCloseBtn}
+            >
+              <MaterialCommunityIcons name="close" size={24} color={Colors.navy} />
+            </TouchableOpacity>
           </View>
-        </View>
+          <ScrollView contentContainerStyle={{ padding: Spacing.lg }}>
+            <Text style={styles.fullPaperText}>
+              {(contract?.htmlContent || '')
+                .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim() || 'Nội dung hợp đồng đang được đồng bộ...'}
+            </Text>
+          </ScrollView>
+        </SafeAreaView>
       </Modal>
 
-      {/* SCR-19.1: Signature Pad Modal */}
-      <SignaturePadModal
-        visible={showSignaturePad}
-        onClose={() => setShowSignaturePad(false)}
-        onConfirm={(sig) => {
-          setHandwrittenSig(sig);
-          setShowSignaturePad(false);
-          Alert.alert('Đã lưu chữ ký tay!', 'Chữ ký tay sẽ được gắn kèm khi bạn bấm Ký OTP.');
-        }}
-      />
-
-      {/* SCR-19.2: Biometric Prompt Modal */}
-      <BiometricPromptModal
-        visible={showBiometrics}
-        tradeCode={contract?.tradeTransactionCode || contract?.tradeCode || '—'}
-        simNumber={contract?.simPhoneNumber || contract?.simNumber || 'SIM'}
-        onSuccess={() => {
-          setShowBiometrics(false);
-          handleStartSign();
-        }}
-        onFallbackToOtp={() => {
-          setShowBiometrics(false);
-          handleStartSign();
-        }}
-        onClose={() => setShowBiometrics(false)}
-      />
-
-      {/* Integrity Verification Result Modal */}
-      <Modal visible={!!integrityResult} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.integrityHeader}>
-              <Ionicons name="checkmark-circle" size={44} color={Colors.success} />
-              <Text style={styles.integrityTitle}>HỢP ĐỒNG HỢP LỆ & TOÀN VẸN</Text>
-            </View>
-
-            {integrityResult && (
-              <View style={styles.integrityBody}>
-                <Text style={styles.integrityDesc}>{integrityResult.message}</Text>
-
-                <View style={styles.integrityRow}>
-                  <Text style={styles.intLabel}>Mã chứng thực:</Text>
-                  <Text style={styles.intVal}>{integrityResult.padesSignatureSerial}</Text>
-                </View>
-
-                <View style={styles.integrityRow}>
-                  <Text style={styles.intLabel}>Đơn vị cấp chứng thực:</Text>
-                  <Text style={styles.intVal}>{integrityResult.tsaAuthority}</Text>
-                </View>
-
-                <View style={styles.integrityRow}>
-                  <Text style={styles.intLabel}>Thời gian chứng thực:</Text>
-                  <Text style={styles.intVal}>
-                    {integrityResult.tsaTimestamp
-                      ? new Date(integrityResult.tsaTimestamp).toLocaleString('vi-VN')
-                      : '—'}
-                  </Text>
-                </View>
-
-                <View style={styles.integrityRow}>
-                  <Text style={styles.intLabel}>Số lượng chữ ký hợp lệ:</Text>
-                  <Text style={[styles.intVal, { color: Colors.success, fontWeight: '800' }]}>
-                    {integrityResult.totalSignatures} / 2 bên đã ký
-                  </Text>
-                </View>
-
-                <Button
-                  title="Đóng Kết Quả"
-                  variant="primary"
-                  size="md"
-                  onPress={() => setIntegrityResult(null)}
-                  style={{ marginTop: Spacing.lg, width: '100%' }}
-                />
-              </View>
-            )}
-          </View>
-        </View>
-      </Modal>
-      <BottomNavBar activeTab="none" />
     </SafeAreaView>
   );
 }
@@ -478,244 +591,515 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.lg,
+    paddingBottom: Spacing.xxxl,
   },
-  summaryCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  summaryTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  tradeCode: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  simNumber: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 2,
-  },
-  summaryDivider: {
-    height: 1,
-    backgroundColor: Colors.borderLight,
-    marginVertical: Spacing.md,
-  },
-  partiesRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  partyBox: {
+  centerBox: {
     flex: 1,
-    backgroundColor: Colors.surfaceAlt,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.sm + 2,
-  },
-  partyRole: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textMuted,
-    letterSpacing: 0.5,
-  },
-  partyName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.text,
-    marginVertical: 4,
-  },
-  signedTag: {
-    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.successLight,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
-    alignSelf: 'flex-start',
-  },
-  signedTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#065F46',
-    marginLeft: 3,
-  },
-  paperCard: {
-    padding: Spacing.lg,
-    marginBottom: Spacing.lg,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  paperHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-    paddingBottom: Spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-  },
-  paperTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.primary,
-    marginLeft: Spacing.xs,
-  },
-  paperContent: {
-    backgroundColor: '#FAFAF9',
-    borderRadius: BorderRadius.sm,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: '#E7E5E4',
-  },
-  paperText: {
-    fontSize: 12,
-    color: '#334155',
-    lineHeight: 18,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-  },
-  sigPreviewCard: {
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-    backgroundColor: 'rgba(30, 58, 138, 0.04)',
-  },
-  sigPreviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  sigPreviewTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primary,
-    marginLeft: 4,
-  },
-  sigBox: {
-    padding: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.sm,
-    alignItems: 'center',
-  },
-  sigPlaceholderText: {
-    fontSize: 12,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
-  signActionContainer: {
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xl,
-  },
-  advancedSignRow: {
-    flexDirection: 'row',
-  },
-  fullySignedActions: {
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xl,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
-    alignItems: 'center',
     padding: Spacing.xl,
   },
-  modalCard: {
-    width: '100%',
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.xl,
-    alignItems: 'center',
+  loadingText: {
+    marginTop: Spacing.md,
+    fontSize: 14,
+    color: Colors.textSecondary,
   },
-  otpModalHeader: {
-    alignItems: 'center',
-    marginBottom: Spacing.xs,
+  notFoundTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.navy,
+    marginTop: Spacing.md,
   },
-  otpModalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: Spacing.xs,
-  },
-  otpModalDesc: {
+  notFoundDesc: {
     fontSize: 13,
     color: Colors.textSecondary,
     textAlign: 'center',
     marginTop: 4,
   },
-  otpEmailHighlighted: {
+  backBtn: {
+    marginTop: Spacing.xl,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  backBtnText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: Colors.primary,
-    marginTop: 2,
+    fontWeight: '600',
+    color: Colors.navy,
+  },
+  timelineCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
     marginBottom: Spacing.md,
   },
-  errorAlert: {
+  sectionSmallTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.textMuted,
+    letterSpacing: 0.5,
+  },
+  summaryCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  summaryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  tradeCode: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.blue,
+    fontFamily: 'monospace',
+  },
+  simNumber: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: Colors.navy,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.borderLight,
+    marginVertical: Spacing.md,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+    gap: Spacing.sm,
+  },
+  infoLabel: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  infoValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.navy,
+  },
+  infoValueBold: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Colors.navy,
+    fontVariant: ['tabular-nums'],
+  },
+  partiesRow: {
+    flexDirection: 'row',
+  },
+  partyCol: {
+    flex: 1,
+  },
+  partyDivider: {
+    width: 1,
+    backgroundColor: Colors.borderLight,
+    marginHorizontal: Spacing.md,
+  },
+  partyRoleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.dangerLight,
-    padding: Spacing.xs + 2,
-    borderRadius: BorderRadius.sm,
-    marginBottom: Spacing.sm,
-    width: '100%',
+    gap: 6,
   },
-  errorAlertText: {
-    fontSize: 12,
-    color: Colors.danger,
-    marginLeft: 4,
-    fontWeight: '500',
-  },
-  otpInput: {
-    width: '100%',
-    height: 52,
-    borderWidth: 2,
-    borderColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    fontSize: 22,
+  partyRole: {
+    fontSize: 10,
     fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 8,
-    color: Colors.text,
-    backgroundColor: Colors.surface,
-    marginBottom: Spacing.sm,
-  },
-  legalNotice: {
-    fontSize: 11,
     color: Colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 15,
+    letterSpacing: 0.4,
   },
-  integrityHeader: {
+  selfBadge: {
+    backgroundColor: 'rgba(22, 102, 197, 0.12)',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  selfBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: Colors.blue,
+  },
+  partyName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.navy,
+    marginTop: 3,
+  },
+  signedTag: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 6,
+  },
+  signedTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.success,
+  },
+  signedAtText: {
+    fontSize: 10,
+    color: Colors.textMuted,
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  viewTermsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 3,
+    marginBottom: Spacing.md,
+  },
+  viewTermsText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.blue,
+    marginLeft: Spacing.xs,
+  },
+  otpSignPanel: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.blue,
+    borderLeftWidth: 3,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  stepPillRow: {
+    flexDirection: 'row',
+    marginBottom: Spacing.xs + 2,
+  },
+  stepPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(22, 102, 197, 0.1)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 4,
+  },
+  stepPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.blue,
+    letterSpacing: 0.4,
+  },
+  otpPanelTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Colors.navy,
+  },
+  otpPanelDesc: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+    marginTop: 4,
+    marginBottom: Spacing.md,
+  },
+  otpSuccessBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.successLight,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.xs,
     marginBottom: Spacing.sm,
   },
-  integrityTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: Colors.text,
+  otpSuccessText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.success,
+  },
+  inlineOtpRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  inlineOtpInput: {
+    flex: 1,
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.md,
+    height: 48,
+    fontSize: 18,
+    fontWeight: '800',
+    color: Colors.navy,
+    letterSpacing: 6,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  sendOtpBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.blue,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: Spacing.md,
+    height: 48,
+  },
+  sendOtpBtnDisabled: {
+    opacity: 0.55,
+    borderColor: Colors.border,
+  },
+  sendOtpBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.blue,
+  },
+  waitingCounterpartyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.blue,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  waitingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  waitingTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.navy,
+  },
+  waitingDesc: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+    marginTop: 3,
+  },
+  certCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    backgroundColor: 'rgba(22, 163, 74, 0.08)',
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(22, 163, 74, 0.25)',
+    padding: Spacing.md,
+    marginBottom: Spacing.xs,
+  },
+  certTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.navy,
+  },
+  certDesc: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  actionsContainer: {
+    gap: Spacing.sm,
     marginTop: Spacing.xs,
   },
-  integrityBody: {
-    width: '100%',
+  primaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.navy,
+    borderRadius: BorderRadius.sm,
+    minHeight: 50,
+    paddingHorizontal: Spacing.md,
   },
-  integrityDesc: {
+  primaryActionText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  advancedRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  advancedBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    minHeight: 42,
+    paddingHorizontal: Spacing.xs,
+  },
+  advancedBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  secondaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    minHeight: 46,
+  },
+  secondaryActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  modalFullHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  modalFullTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  fullPaperText: {
+    fontSize: 14,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+  },
+  modalBox: {
+    width: '100%',
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    ...Shadows.modal,
+  },
+  modalHeaderIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.md,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.navy,
+    textAlign: 'center',
+    marginBottom: Spacing.xs,
+  },
+  modalDesc: {
     fontSize: 13,
     color: Colors.textSecondary,
     textAlign: 'center',
-    marginBottom: Spacing.md,
-    lineHeight: 17,
+    marginTop: 2,
   },
-  integrityRow: {
+  modalEmail: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.blue,
+    marginTop: 2,
+    marginBottom: Spacing.md,
+  },
+  modalError: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.dangerLight,
+    padding: Spacing.xs + 2,
+    borderRadius: 6,
+    marginBottom: Spacing.sm,
+  },
+  modalErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: Colors.danger,
+    fontWeight: '600',
+  },
+  modalOtpInput: {
+    width: '100%',
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.md,
+    fontSize: 22,
+    fontWeight: '800',
+    color: Colors.navy,
+    textAlign: 'center',
+    letterSpacing: 8,
+    marginBottom: Spacing.md,
+  },
+  modalConfirmBtn: {
+    width: '100%',
+    backgroundColor: Colors.navy,
+    borderRadius: BorderRadius.md,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBtnDisabled: {
+    opacity: 0.5,
+  },
+  modalConfirmBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  modalCancelBtn: {
+    marginTop: Spacing.md,
     paddingVertical: Spacing.xs,
   },
-  intLabel: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-  },
-  intVal: {
-    fontSize: 12,
+  modalCancelText: {
+    fontSize: 13,
     fontWeight: '600',
-    color: Colors.text,
+    color: Colors.textSecondary,
   },
 });

@@ -1,21 +1,21 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { Header } from '../components/Header';
-import { BottomNavBar } from '../components/BottomNavBar';
-import { Input } from '../components/Input';
+import { ReceiptScreen } from '../components/trust/ReceiptScreen';
+import type { ReceiptData } from '../components/trust/ReceiptScreen';
 import { VietQrPaymentView } from '../components/VietQrPaymentView';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
@@ -27,34 +27,51 @@ export default function DepositScreen() {
   const router = useRouter();
   const { wallet, refreshWallet } = useAuth();
 
-  const [amount, setAmount] = useState<string>('500000');
-  const [note, setNote] = useState<string>('Nạp tiền vào tài khoản');
+  const [amount, setAmount] = useState<string>('');
+  const requestKey = useRef<string | null>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Active VietQR Deposit response (triggers SCR-06 state)
+  // States: 'input' | 'qr' | 'receipt'
   const [depositResult, setDepositResult] = useState<DepositResponseDto | null>(null);
+  const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
 
   const quickAmounts = [100000, 200000, 500000, 1000000, 2000000, 5000000];
 
-  const formatVnd = (val?: number) => {
-    if (typeof val !== 'number') return '0 đ';
-    return val.toLocaleString('vi-VN') + ' đ';
+  const availableBal = wallet?.availableBalance ?? 0;
+  const walletLocked = wallet?.walletStatus === 'LOCKED';
+
+  const changeAmount = (value: string) => {
+    setAmount(value.replace(/[^0-9]/g, ''));
+    requestKey.current = null;
+    setError(null);
+  };
+  const revealInput = (target: number) => {
+    setTimeout(() => scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(target, 32, true), 300);
   };
 
   const handleCreateVietQr = async () => {
     const numAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10);
-    if (isNaN(numAmount) || numAmount < 10000) {
-      setError('Số tiền nạp tối thiểu là 10.000 VNĐ.');
+    if (loading) return;
+    if (!Number.isSafeInteger(numAmount) || numAmount < 10000 || numAmount > 500000000) {
+      setError('Nhập số tiền từ 10.000 ₫ đến 500.000.000 ₫.');
       return;
     }
 
+    if (walletLocked) {
+      setError('Ví đang bị khóa, không thể tạo yêu cầu nạp tiền.');
+      return;
+    }
+
+    Keyboard.dismiss();
     setError(null);
     setLoading(true);
     try {
+      requestKey.current ??= `DEP_${Date.now()}_${Math.random().toString(36).slice(2)}`;
       const res = await walletService.deposit({
         amount: numAmount,
-        note: note.trim() || undefined,
+        idempotencyKey: requestKey.current,
       });
 
       if (res.success && res.data) {
@@ -69,12 +86,50 @@ export default function DepositScreen() {
     }
   };
 
+  const handlePaymentSuccess = async () => {
+    await refreshWallet();
+    const numAmount = depositResult?.amount || parseInt(amount.replace(/[^0-9]/g, ''), 10) || 0;
+    setReceiptData({
+      type: 'success',
+      title: 'Nạp Tiền Thành Công',
+      amountDisplay: `+ ${numAmount.toLocaleString('vi-VN')} ₫`,
+      description: 'Số dư khả dụng trong ví của bạn đã được cập nhật thành công.',
+      details: [
+        { label: 'Phương thức', value: 'VietQR Napas 24/7' },
+        { label: 'Nội dung', value: depositResult?.transferContent || '—' },
+        { label: 'Trạng thái', value: 'Đã hạch toán' },
+      ],
+      referenceId: depositResult?.transactionCode,
+      timestamp: new Date().toISOString(),
+      nextSteps: [
+        'Số tiền khả dụng ngay để đặt cọc đấu giá SIM.',
+        'Bạn có thể kiểm tra biến động số dư trong phần Sao kê ví.',
+      ],
+    });
+  };
+
+  // Receipt screen shown upon payment completion
+  if (receiptData) {
+    return (
+      <ReceiptScreen
+        data={receiptData}
+        onDone={() => {
+          router.replace('/(tabs)/wallet');
+        }}
+        doneLabel="Về Ví Tiền"
+      />
+    );
+  }
+
+  const numAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10) || 0;
+  const amountValid = numAmount >= 10000 && numAmount <= 500000000 && !walletLocked;
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <View pointerEvents="none" style={styles.cloudGlow} />
       <Header
-        title={depositResult ? 'Thanh Toán Chuyển Khoản QR' : 'Nạp Tiền Vào Ví'}
+        title={depositResult ? 'Thanh Toán VietQR' : 'Nạp Tiền Vào Ví'}
         showBack
-        showHome
         onBack={() => {
           if (depositResult) {
             setDepositResult(null);
@@ -88,15 +143,19 @@ export default function DepositScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           {depositResult ? (
             /* Live VietQR Payment Screen */
             <VietQrPaymentView
               depositData={depositResult}
-              onSuccess={async () => {
-                await refreshWallet();
-                router.back();
-              }}
+              onSuccess={handlePaymentSuccess}
+              onRetry={() => { requestKey.current = null; setDepositResult(null); }}
               onClose={async () => {
                 await refreshWallet();
                 router.back();
@@ -105,91 +164,102 @@ export default function DepositScreen() {
           ) : (
             /* Deposit Form */
             <View>
-              {/* Current Balance Overview */}
-              <Card style={styles.balanceCard}>
-                <Text style={styles.balanceLabel}>Số dư ví hiện tại:</Text>
-                <Text style={styles.balanceAmount}>{formatVnd(wallet?.availableBalance)}</Text>
-              </Card>
+              <View style={styles.balancePanel}>
+                <Text style={styles.balanceCaption}>Số dư khả dụng</Text>
+                <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>{availableBal.toLocaleString('vi-VN')} ₫</Text>
+                <Text style={styles.balanceHint}>{walletLocked ? 'Ví đang bị khóa, không thể tạo yêu cầu nạp.' : 'Tiền được cộng sau khi ngân hàng xác nhận chuyển khoản.'}</Text>
+              </View>
 
-              {/* Deposit Input Form */}
-              <Card style={styles.formCard}>
-                {error && (
-                  <View style={styles.errorAlert}>
-                    <Ionicons name="alert-circle" size={18} color={Colors.danger} />
-                    <Text style={styles.errorAlertText}>{error}</Text>
+              {/* Payment Method Selector */}
+              <View style={styles.methodCard}>
+                <View style={styles.methodHeader}>
+                  <View style={styles.methodIconBox}>
+                    <MaterialCommunityIcons name="qrcode-scan" size={24} color={Colors.navy} />
                   </View>
-                )}
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.methodTitleRow}>
+                      <Text style={styles.methodTitle}>Chuyển khoản VietQR</Text>
+                    </View>
+                    <Text style={styles.methodDesc}>Tạo mã QR với đúng số tiền và nội dung chuyển khoản.</Text>
+                  </View>
+                </View>
+              </View>
 
-                <Input
-                  label="Số tiền muốn nạp (VNĐ)"
-                  placeholder="Ví dụ: 500000"
-                  value={amount}
-                  onChangeText={(val) => setAmount(val.replace(/[^0-9]/g, ''))}
-                  keyboardType="number-pad"
-                  hint="Tối thiểu: 10.000 VNĐ • Miễn phí giao dịch"
-                  leftIcon={<Ionicons name="cash-outline" size={18} color={Colors.primary} />}
-                />
+              {/* Amount Input */}
+              <View style={styles.inputCard}>
+                <Text style={styles.inputLabel}>Số tiền nạp</Text>
 
-                {/* Quick Amount Chips */}
-                <Text style={styles.quickLabel}>CHỌN NHANH SỐ TIỀN:</Text>
+                <View style={styles.amountInputRow}>
+                  <TextInput
+                    style={styles.amountInput}
+                    value={numAmount > 0 ? numAmount.toLocaleString('vi-VN') : ''}
+                    onChangeText={changeAmount}
+                    onFocus={(event) => revealInput(event.nativeEvent.target)}
+                    placeholder="0"
+                    placeholderTextColor={Colors.textMuted}
+                    keyboardType="number-pad"
+                    maxLength={15}
+                  />
+                  <Text style={styles.inputCurrency}>₫</Text>
+                </View>
+                <Text style={styles.amountHint}>Từ 10.000 ₫ đến 500.000.000 ₫ mỗi lần.</Text>
+
+                {error ? (
+                  <View style={styles.errorBox}>
+                    <MaterialCommunityIcons name="alert-circle-outline" size={14} color={Colors.danger} />
+                    <Text style={styles.errorText}>{error}</Text>
+                  </View>
+                ) : null}
+
+                {/* Quick Select Buttons */}
+                <Text style={styles.quickLabel}>Chọn nhanh số tiền:</Text>
                 <View style={styles.quickGrid}>
-                  {quickAmounts.map((q) => (
-                    <TouchableOpacity
-                      key={q}
-                      style={[
-                        styles.quickChip,
-                        amount === q.toString() && styles.quickChipSelected,
-                      ]}
-                      onPress={() => setAmount(q.toString())}
-                    >
-                      <Text
-                        style={[
-                          styles.quickChipText,
-                          amount === q.toString() && styles.quickChipTextSelected,
-                        ]}
+                  {quickAmounts.map((q) => {
+                    const isSelected = numAmount === q;
+                    return (
+                      <TouchableOpacity
+                        key={q}
+                        style={[styles.quickBtn, isSelected && styles.quickBtnSelected]}
+                        onPress={() => changeAmount(q.toString())}
+                        activeOpacity={0.8}
                       >
-                        {formatVnd(q)}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                        <Text style={[styles.quickBtnText, isSelected && styles.quickBtnTextSelected]}>
+                          {(q / 1000).toLocaleString('vi-VN')}k
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
+              </View>
 
-                {/* Payment Method Badge */}
-                <View style={styles.methodBox}>
-                  <View style={styles.methodRadio}>
-                    <View style={styles.methodRadioInner} />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-                    <Text style={styles.methodTitle}>Chuyển khoản ngân hàng qua mã QR</Text>
-                    <Text style={styles.methodDesc}>
-                      Chuyển khoản nhanh 24/7 • Tiền vào ví tự động ngay lập tức
-                    </Text>
-                  </View>
-                </View>
+              {/* Security Banner */}
+              <View style={styles.securityBox}>
+                <MaterialCommunityIcons name="shield-check-outline" size={18} color={Colors.blue} />
+                <Text style={styles.securityText}>
+                  Chỉ chuyển đúng số tiền và nội dung trên mã QR. Yêu cầu nạp sẽ hết hạn theo thời gian hiển thị ở bước tiếp theo.
+                </Text>
+              </View>
 
-                <Input
-                  label="Ghi chú nạp tiền (Tùy chọn)"
-                  placeholder="Ghi chú thêm..."
-                  value={note}
-                  onChangeText={setNote}
-                  leftIcon={<Ionicons name="create-outline" size={18} color={Colors.textSecondary} />}
-                />
-
-                <Button
-                  title="TẠO MÃ QR NẠP TIỀN"
-                  variant="primary"
-                  size="lg"
-                  loading={loading}
-                  icon={<Ionicons name="qr-code" size={18} color={Colors.textInverse} />}
-                  onPress={handleCreateVietQr}
-                  style={styles.createBtn}
-                />
-              </Card>
+              {/* Action Button */}
+              <TouchableOpacity
+                style={[styles.submitBtn, (loading || !amountValid) && styles.submitBtnDisabled]}
+                onPress={handleCreateVietQr}
+                disabled={loading || !amountValid}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Tạo mã VietQR nạp tiền"
+              >
+                <MaterialCommunityIcons name="qrcode" size={20} color="#fff" />
+                <Text style={styles.submitBtnText}>
+                  {loading
+                    ? 'Đang tạo mã...'
+                    : `Tạo QR nạp ${numAmount > 0 ? numAmount.toLocaleString('vi-VN') + ' ₫' : 'tiền'}`}
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-      <BottomNavBar activeTab="wallet" />
     </SafeAreaView>
   );
 }
@@ -197,119 +267,194 @@ export default function DepositScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#F7F8FD',
+  },
+  cloudGlow: {
+    position: 'absolute', top: 60, right: -90, width: 280, height: 280,
+    borderRadius: 140, backgroundColor: '#DFE5FF', opacity: 0.78,
   },
   keyboardView: {
     flex: 1,
   },
   scrollContent: {
     padding: Spacing.lg,
+    paddingBottom: 120,
+    flexGrow: 1,
   },
-  balanceCard: {
-    backgroundColor: 'rgba(30, 58, 138, 0.06)',
-    borderColor: 'rgba(30, 58, 138, 0.15)',
+  balancePanel: {
+    backgroundColor: Colors.navy,
+    borderRadius: 18,
+    padding: 20,
+    marginBottom: 16,
+  },
+  balanceCaption: { color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600' },
+  balanceValue: {
+    color: '#FFFFFF', fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'],
+    marginTop: 6,
+  },
+  balanceHint: { color: 'rgba(255,255,255,0.68)', fontSize: 12, lineHeight: 18, marginTop: 10 },
+  methodCard: {
+    backgroundColor: 'rgba(255,255,255,0.82)',
+    borderRadius: 16,
     borderWidth: 1,
+    borderColor: Colors.line,
     padding: Spacing.md,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.lg,
   },
-  balanceLabel: {
-    fontSize: 12,
-    color: Colors.textSecondary,
+  methodHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
   },
-  balanceAmount: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: Colors.primary,
-    marginTop: 2,
+  methodIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#EEF1FF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  formCard: {
-    padding: Spacing.xl,
-  },
-  errorAlert: {
+  methodTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.dangerLight,
-    padding: Spacing.sm + 2,
-    borderRadius: BorderRadius.md,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  methodTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  badgeAuto: {
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  badgeAutoText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.success,
+  },
+  methodDesc: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    marginTop: 4,
+    lineHeight: 16,
+  },
+  inputCard: {
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    marginBottom: Spacing.lg,
+  },
+  inputLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.ink,
+    marginBottom: Spacing.xs,
+  },
+  amountInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.indigo,
+    paddingBottom: Spacing.xs,
     marginBottom: Spacing.md,
   },
-  errorAlertText: {
+  amountInput: {
     flex: 1,
+    fontSize: 28,
+    fontWeight: '800',
+    color: Colors.navy,
+    fontVariant: ['tabular-nums'],
+    padding: 0,
+  },
+  inputCurrency: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  amountHint: { fontSize: 12, color: Colors.textSecondary, marginBottom: 14 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.dangerLight,
+    borderRadius: 6,
+    padding: Spacing.xs + 2,
+    marginBottom: Spacing.sm,
+  },
+  errorText: {
+    fontSize: 12,
     color: Colors.danger,
-    fontSize: 13,
-    marginLeft: Spacing.xs,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   quickLabel: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '600',
     color: Colors.textSecondary,
-    letterSpacing: 0.5,
-    marginTop: Spacing.sm,
-    marginBottom: Spacing.xs,
+    marginBottom: Spacing.sm,
   },
   quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.xs,
-    marginBottom: Spacing.md,
+    gap: Spacing.sm,
   },
-  quickChip: {
+  quickBtn: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
+    paddingVertical: Spacing.xs + 4,
     borderRadius: BorderRadius.sm,
-    backgroundColor: Colors.surfaceAlt,
     borderWidth: 1,
     borderColor: Colors.border,
-  },
-  quickChipSelected: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  quickChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  quickChipTextSelected: {
-    color: Colors.textInverse,
-  },
-  methodBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    borderWidth: 1.5,
-    borderColor: Colors.success,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.md,
-    marginVertical: Spacing.md,
-  },
-  methodRadio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: Colors.success,
+    backgroundColor: Colors.surfaceAlt,
+    minHeight: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  methodRadioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.success,
+  quickBtnSelected: {
+    borderColor: Colors.indigo,
+    backgroundColor: '#EEF1FF',
   },
-  methodTitle: {
+  quickBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: Colors.text,
+    color: Colors.navy,
+    fontVariant: ['tabular-nums'],
   },
-  methodDesc: {
-    fontSize: 11,
+  quickBtnTextSelected: {
+    color: Colors.navy,
+  },
+  securityBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.xs + 2,
+    marginBottom: Spacing.xl,
+  },
+  securityText: {
+    fontSize: 12,
     color: Colors.textSecondary,
-    marginTop: 2,
+    flex: 1,
+    lineHeight: 17,
   },
-  createBtn: {
-    marginTop: Spacing.md,
+  submitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.navy,
+    borderRadius: 14,
+    minHeight: 52,
+  },
+  submitBtnDisabled: {
+    opacity: 0.5,
+  },
+  submitBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#fff',
   },
 });
