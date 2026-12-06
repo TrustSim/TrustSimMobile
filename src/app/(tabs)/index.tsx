@@ -19,6 +19,14 @@ import {
 } from '../../components/trust/ContractTimeline';
 import { BorderRadius, Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
+import {
+  AuctionDto,
+  auctionService,
+  isEndedOrHiddenAuction,
+} from '../../services/auctionService';
+import { auctionCardState } from '../../components/auction/AuctionCard';
+import { getCarrierAccentColor } from '../../components/chat/ChatAuctionCard';
+import SimNumber from '../../components/SimNumber';
 import { contractService } from '../../services/contractService';
 import { notificationService } from '../../services/notificationService';
 import { simService } from '../../services/simService';
@@ -26,6 +34,7 @@ import type { SimOwnershipDto, TradeTransactionDto } from '../../types';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SIM_CARD_WIDTH = SCREEN_WIDTH * 0.76;
+const AUCTION_CARD_WIDTH = SCREEN_WIDTH * 0.74;
 
 function getCarrierLabel(carrier?: string): string {
   const upper = (carrier || '').toUpperCase();
@@ -54,15 +63,23 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeTrades, setActiveTrades] = useState<TradeTransactionDto[]>([]);
   const [myOwnerships, setMyOwnerships] = useState<SimOwnershipDto[]>([]);
+  const [featuredAuctions, setFeaturedAuctions] = useState<AuctionDto[]>([]);
+  const [openAuctionCount, setOpenAuctionCount] = useState<number>(0);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState<number>(0);
+  const [now, setNow] = useState(() => Date.now());
 
   const fetchDashboardData = useCallback(async () => {
+    const currentNow = Date.now();
+    setNow(currentNow);
     try {
-      const [tradesRes, simsRes, unreadRes] = await Promise.allSettled([
-        contractService.getMyContracts({ pageIndex: 1, pageSize: 5 }),
-        simService.getMyOwnerships({ pageIndex: 1, pageSize: 20 }),
-        notificationService.getUnreadCount(),
-      ]);
+      const [tradesRes, simsRes, unreadRes, activeAuctionsRes, scheduleAuctionsRes] =
+        await Promise.allSettled([
+          contractService.getMyContracts({ pageIndex: 1, pageSize: 5 }),
+          simService.getMyOwnerships({ pageIndex: 1, pageSize: 20 }),
+          notificationService.getUnreadCount(),
+          auctionService.list(1, undefined, undefined, 4, 'ACTIVE'),
+          auctionService.list(1, undefined, undefined, 6, 'SCHEDULE'),
+        ]);
 
       if (
         tradesRes.status === 'fulfilled' &&
@@ -89,9 +106,31 @@ export default function HomeScreen() {
       ) {
         setUnreadNotificationCount(unreadRes.value.data);
       }
+
+      const liveItems =
+        activeAuctionsRes.status === 'fulfilled' ? activeAuctionsRes.value.items || [] : [];
+      const scheduleItems =
+        scheduleAuctionsRes.status === 'fulfilled' ? scheduleAuctionsRes.value.items || [] : [];
+      const liveTotal =
+        activeAuctionsRes.status === 'fulfilled' ? activeAuctionsRes.value.totalCount ?? liveItems.length : 0;
+      const scheduleTotal =
+        scheduleAuctionsRes.status === 'fulfilled'
+          ? scheduleAuctionsRes.value.totalCount ?? scheduleItems.length
+          : 0;
+
+      const dedup = new Map<string, AuctionDto>();
+      for (const a of [...liveItems, ...scheduleItems]) {
+        if (!isEndedOrHiddenAuction(a, currentNow) && !dedup.has(a.id)) {
+          dedup.set(a.id, a);
+        }
+      }
+      setFeaturedAuctions(Array.from(dedup.values()).slice(0, 6));
+      setOpenAuctionCount(liveTotal + scheduleTotal);
     } catch {
       setActiveTrades([]);
       setMyOwnerships([]);
+      setFeaturedAuctions([]);
+      setOpenAuctionCount(0);
     }
   }, []);
 
@@ -162,10 +201,17 @@ export default function HomeScreen() {
     },
 
     {
+      key: 'auctions',
+      label: 'Đấu giá',
+      icon: 'gavel' as const,
+      accent: true,
+      onPress: () => router.push('/(tabs)/auctions'),
+    },
+    {
       key: 'register-sim',
       label: 'Thêm SIM',
       icon: 'plus' as const,
-      accent: true,
+      accent: false,
       onPress: handleRegisterSim,
     },
     {
@@ -307,13 +353,153 @@ export default function HomeScreen() {
 
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Thao tác nhanh</Text></View>
         <View style={styles.quickGrid}>
-          {quickActions.filter(item => ['register-sim', 'handover', 'sim-vault', 'kyc'].includes(item.key)).map(item => (
+          {quickActions.filter(item => ['auctions', 'register-sim', 'handover', 'kyc'].includes(item.key)).map(item => (
             <TouchableOpacity key={item.key} style={styles.quickTile} onPress={item.onPress} activeOpacity={0.78} accessibilityRole="button" accessibilityLabel={item.label}>
-              <View style={styles.quickIconCircle}><MaterialCommunityIcons name={item.icon} size={21} color={Colors.navy} /></View>
+              <View style={[styles.quickIconCircle, item.accent && styles.quickIconCircleAccent]}>
+                <MaterialCommunityIcons name={item.icon} size={21} color={item.accent ? '#FFFFFF' : Colors.navy} />
+              </View>
               <Text style={styles.quickTileLabel} numberOfLines={1}>{item.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
+
+        {/* ─── 2.5 FEATURED AUCTIONS CAROUSEL (PHIÊN ĐẤU GIÁ) ─── */}
+        <View style={styles.sectionHeader}>
+          <View style={styles.sectionTitleGroup}>
+            <Text style={styles.sectionTitle}>Phiên đấu giá</Text>
+            {openAuctionCount > 0 ? (
+              <View style={styles.countBadge}>
+                <Text style={styles.countBadgeText}>{openAuctionCount}</Text>
+              </View>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            style={styles.sectionPillLink}
+            onPress={() => router.push('/(tabs)/auctions')}
+            activeOpacity={0.8}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Text style={styles.sectionPillLinkText}>Tất cả</Text>
+            <MaterialCommunityIcons name="chevron-right" size={15} color={Colors.navy} />
+          </TouchableOpacity>
+        </View>
+
+        {featuredAuctions.length === 0 ? (
+          <View style={styles.emptyShowcaseCard}>
+            <View style={styles.emptyIconCircle}>
+              <MaterialCommunityIcons name="gavel" size={22} color={Colors.navy} />
+            </View>
+            <Text style={styles.emptyCardTitle}>Chưa có phiên sắp mở</Text>
+            <TouchableOpacity
+              style={styles.emptyActionPill}
+              onPress={() => router.push('/(tabs)/auctions')}
+              activeOpacity={0.88}
+            >
+              <Text style={styles.emptyActionPillText}>Mở sàn đấu giá</Text>
+              <MaterialCommunityIcons name="arrow-right" size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.auctionCarousel}
+            decelerationRate="fast"
+            snapToInterval={AUCTION_CARD_WIDTH + 12}
+          >
+            {featuredAuctions.map((auction) => {
+              const st = auctionCardState(auction, now);
+              const isDutch = ['DUTCH', '1'].includes(String(auction.auctionType).toUpperCase());
+              const displayPrice = st.live ? auction.currentPrice : auction.startingPrice;
+              const carrierDot = getCarrierAccentColor(auction.carrierName);
+              const timeDate = new Date(st.time);
+              const timeText = Number.isFinite(timeDate.getTime())
+                ? timeDate.toLocaleString('vi-VN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    day: '2-digit',
+                    month: '2-digit',
+                  })
+                : '';
+
+              return (
+                <TouchableOpacity
+                  key={auction.id}
+                  style={styles.homeAuctionCard}
+                  onPress={() => router.push(`/auctions/${auction.id}` as never)}
+                  activeOpacity={0.9}
+                >
+                  <View style={styles.homeAuctionTop}>
+                    <View style={styles.homeAuctionCarrierRow}>
+                      <View style={[styles.homeAuctionDot, { backgroundColor: carrierDot }]} />
+                      <Text style={styles.homeAuctionCarrier} numberOfLines={1}>
+                        {getCarrierLabel(auction.carrierName)}
+                      </Text>
+                      <Text style={styles.homeAuctionType}>
+                        · {isDutch ? 'Giảm dần' : 'Tăng dần'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.homeAuctionBadge,
+                        st.live ? styles.homeAuctionBadgeLive : styles.homeAuctionBadgeSchedule,
+                      ]}
+                    >
+                      {st.live ? <View style={styles.homeAuctionLiveDot} /> : null}
+                      <Text
+                        style={[
+                          styles.homeAuctionBadgeText,
+                          st.live
+                            ? styles.homeAuctionBadgeTextLive
+                            : styles.homeAuctionBadgeTextSchedule,
+                        ]}
+                      >
+                        {st.live ? 'Đang diễn ra' : st.registrationOpen ? 'Mở cọc' : 'Sắp mở'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text
+                    style={styles.homeAuctionSim}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                  >
+                    <SimNumber value={auction.simPhoneNumber} />
+                  </Text>
+
+                  <View style={styles.homeAuctionMetrics}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.homeAuctionMetricLabel}>
+                        {st.live ? 'Giá hiện tại' : 'Giá khởi điểm'}
+                      </Text>
+                      <Text style={styles.homeAuctionPrice} numberOfLines={1}>
+                        {displayPrice.toLocaleString('vi-VN')} ₫
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.homeAuctionMetricLabel}>{st.timeLabel}</Text>
+                      <Text style={styles.homeAuctionTime}>{timeText}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.homeAuctionFooter}>
+                    <Text style={styles.homeAuctionDeposit} numberOfLines={1}>
+                      {auction.isUserRegistered
+                        ? 'Đã đặt cọc'
+                        : auction.depositAmount > 0
+                          ? `Cọc ${auction.depositAmount.toLocaleString('vi-VN')} ₫`
+                          : 'Miễn cọc'}
+                    </Text>
+                    <View style={styles.homeAuctionArrow}>
+                      <MaterialCommunityIcons name="arrow-right" size={15} color={Colors.navy} />
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
 
         {/* ─── 3. OWNED SIM SHOWCASE CARDS (SIM SỞ HỮU) ─── */}
         <View style={styles.sectionHeader}>
@@ -1060,5 +1246,143 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     color: Colors.navy,
+  },
+
+  // 7. Featured Auctions Carousel
+  auctionCarousel: {
+    paddingRight: 20,
+    gap: 12,
+    marginBottom: 26,
+  },
+  homeAuctionCard: {
+    width: AUCTION_CARD_WIDTH,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 23, 67, 0.06)',
+    shadowColor: '#001743',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 3,
+  },
+  homeAuctionTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  homeAuctionCarrierRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
+  },
+  homeAuctionDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  homeAuctionCarrier: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.navy,
+  },
+  homeAuctionType: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  homeAuctionBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  homeAuctionBadgeLive: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  homeAuctionBadgeSchedule: {
+    backgroundColor: '#EEF1FA',
+  },
+  homeAuctionLiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#059669',
+  },
+  homeAuctionBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  homeAuctionBadgeTextLive: {
+    color: '#047857',
+  },
+  homeAuctionBadgeTextSchedule: {
+    color: Colors.indigo,
+  },
+  homeAuctionSim: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: Colors.navy,
+    letterSpacing: -0.5,
+    fontVariant: ['tabular-nums'],
+    marginTop: 12,
+  },
+  homeAuctionMetrics: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderColor: 'rgba(0, 23, 67, 0.06)',
+  },
+  homeAuctionMetricLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#94A3B8',
+  },
+  homeAuctionPrice: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Colors.navy,
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
+  homeAuctionTime: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.navy,
+    fontVariant: ['tabular-nums'],
+    marginTop: 3,
+  },
+  homeAuctionFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderColor: 'rgba(0, 23, 67, 0.06)',
+  },
+  homeAuctionDeposit: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Colors.indigo,
+    fontVariant: ['tabular-nums'],
+  },
+  homeAuctionArrow: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1F4FB',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
