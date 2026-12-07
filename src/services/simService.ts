@@ -105,7 +105,7 @@ export const simService = {
     return res.data;
   },
 
-  // Update SIM price and details
+  // Update SIM price and details (Admin/Consultant metadata endpoint)
   async updateSim(
     id: string,
     payload: { price?: number; formatRhythmId?: string; categoryIds?: string[] }
@@ -113,6 +113,14 @@ export const simService = {
     const res = await apiClient.put<ApiResponse<any>>(`/sims/${id}`, {
       id,
       ...payload,
+    });
+    return res.data;
+  },
+
+  // Update listing price for owned SIM (Seller/Owner & Admin)
+  async updateSimPrice(id: string, price: number): Promise<ApiResponse<any>> {
+    const res = await apiClient.patch<ApiResponse<any>>(`/sims/${id}/price`, {
+      price,
     });
     return res.data;
   },
