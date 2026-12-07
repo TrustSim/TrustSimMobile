@@ -18,6 +18,7 @@ import SimNumber from '../../components/SimNumber';
 import { Colors } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { aiValuationService } from '../../services/aiValuationService';
+import { extractErrorMessage } from '../../services/apiClient';
 import { simService } from '../../services/simService';
 import type { SimOwnershipDto, SimValuationDto } from '../../types';
 
@@ -197,7 +198,7 @@ export default function SimVerificationTabScreen() {
         Alert.alert('Lỗi', res.message || 'Không thể áp dụng giá AI.');
       }
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Không thể áp dụng giá AI.');
+      Alert.alert('Lỗi', extractErrorMessage(err, 'Không thể áp dụng giá AI.'));
     } finally {
       setSubmittingPrice(false);
     }
@@ -213,7 +214,7 @@ export default function SimVerificationTabScreen() {
     setSubmittingPrice(true);
     try {
       const simId = selectedSim.simNumberId || selectedSim.id;
-      const res = await simService.updateSim(simId, { price: customPrice });
+      const res = await simService.updateSimPrice(simId, customPrice);
       if (res.success) {
         Alert.alert(
           'Cập nhật thành công',
@@ -225,7 +226,7 @@ export default function SimVerificationTabScreen() {
         Alert.alert('Lỗi', res.message || 'Không thể cập nhật giá SIM.');
       }
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Đã có lỗi xảy ra khi cập nhật giá SIM.');
+      Alert.alert('Lỗi', extractErrorMessage(err, 'Đã có lỗi xảy ra khi cập nhật giá SIM.'));
     } finally {
       setSubmittingPrice(false);
     }
