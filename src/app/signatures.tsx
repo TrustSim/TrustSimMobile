@@ -17,6 +17,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Header } from '../components/Header';
 import { PinPromptModal } from '../components/PinPromptModal';
+import { PinSetupModal } from '../components/PinSetupModal';
 import { SignaturePadModal } from '../components/SignaturePadModal';
 import { BorderRadius, Colors, Spacing } from '../constants/theme';
 import { signatureService } from '../services/signatureService';
@@ -36,9 +37,6 @@ export default function SignaturesManagementScreen() {
 
   // Setup / Change PIN Modal
   const [showPinSetup, setShowPinSetup] = useState(false);
-  const [oldPin, setOldPin] = useState('');
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
   const [pinSaving, setPinSaving] = useState(false);
 
   // Create / Edit Signature Form Modal
@@ -79,37 +77,27 @@ export default function SignaturesManagementScreen() {
     loadData();
   }, [loadData]);
 
-  const handleSavePin = async () => {
-    if (!/^\d{6}$/.test(newPin)) {
-      Alert.alert('Lỗi', 'Mã PIN mới phải gồm đúng 6 chữ số.');
-      return;
-    }
-    if (newPin !== confirmPin) {
-      Alert.alert('Lỗi', 'Mã PIN xác nhận không khớp.');
-      return;
-    }
-    if (pinStatus?.hasPin && !/^\d{6}$/.test(oldPin)) {
-      Alert.alert('Lỗi', 'Vui lòng nhập đúng mã PIN hiện tại.');
-      return;
-    }
-
+  const handleSavePin = async ({
+    oldPin,
+    newPin,
+  }: {
+    oldPin?: string;
+    newPin: string;
+  }): Promise<string | null> => {
     setPinSaving(true);
     try {
       const res = pinStatus?.hasPin
-        ? await signatureService.changePin(oldPin, newPin)
+        ? await signatureService.changePin(oldPin || '', newPin)
         : await signatureService.setupPin(newPin);
       if (res.success && res.data) {
         setPinStatus(res.data);
         setShowPinSetup(false);
-        setOldPin('');
-        setNewPin('');
-        setConfirmPin('');
-        Alert.alert('Thành công', pinStatus?.hasPin ? 'Đã đổi mã PIN.' : 'Đã thiết lập mã PIN 6 số.');
-      } else {
-        Alert.alert('Thất bại', res.message || 'Không thể lưu mã PIN.');
+        Alert.alert('Thành công', pinStatus?.hasPin ? 'Đã đổi mã PIN thành công.' : 'Đã thiết lập mã PIN 6 số.');
+        return null;
       }
+      return res.message || 'Không thể lưu mã PIN.';
     } catch (e: any) {
-      Alert.alert('Thất bại', e?.response?.data?.message || 'Không thể lưu mã PIN.');
+      return e?.response?.data?.message || 'Không thể lưu mã PIN. Vui lòng kiểm tra lại.';
     } finally {
       setPinSaving(false);
     }
@@ -295,62 +283,14 @@ export default function SignaturesManagementScreen() {
         </ScrollView>
       )}
 
-      {/* Setup / Change PIN Modal */}
-      <Modal visible={showPinSetup} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {pinStatus?.hasPin ? 'Đổi Mã PIN 6 Số' : 'Thiết Lập Mã PIN 6 Số'}
-            </Text>
-            {pinStatus?.hasPin && (
-              <TextInput
-                style={styles.input}
-                placeholder="Mã PIN hiện tại (6 số)"
-                keyboardType="number-pad"
-                secureTextEntry
-                maxLength={6}
-                value={oldPin}
-                onChangeText={(t) => setOldPin(t.replace(/[^0-9]/g, ''))}
-              />
-            )}
-            <TextInput
-              style={styles.input}
-              placeholder="Mã PIN mới (6 số)"
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={6}
-              value={newPin}
-              onChangeText={(t) => setNewPin(t.replace(/[^0-9]/g, ''))}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Xác nhận lại mã PIN mới"
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={6}
-              value={confirmPin}
-              onChangeText={(t) => setConfirmPin(t.replace(/[^0-9]/g, ''))}
-            />
-            <View style={styles.modalActions}>
-              <Button
-                title="Hủy"
-                variant="outline"
-                size="md"
-                onPress={() => setShowPinSetup(false)}
-                style={{ flex: 1, marginRight: Spacing.sm }}
-              />
-              <Button
-                title="Lưu PIN"
-                variant="primary"
-                size="md"
-                loading={pinSaving}
-                onPress={handleSavePin}
-                style={{ flex: 1 }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Setup / Change PIN Banking Keypad Modal */}
+      <PinSetupModal
+        visible={showPinSetup}
+        mode={pinStatus?.hasPin ? 'change' : 'setup'}
+        loading={pinSaving}
+        onClose={() => setShowPinSetup(false)}
+        onSubmit={handleSavePin}
+      />
 
       {/* Create / Edit Signature Form Modal */}
       <Modal visible={showFormModal} animationType="slide" transparent>

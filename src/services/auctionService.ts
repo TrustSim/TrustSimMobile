@@ -22,10 +22,40 @@ function normalize(p: AuctionAlertPreference): AuctionAlertPreference {
   const type = String(p.auctionType ?? '');
   return { ...p, auctionType: type === 'ENGLISH' || type === '0' ? 0 : type === 'DUTCH' || type === '1' ? 1 : null };
 }
+export type ActiveAuctionStatusFilter = 'SCHEDULE' | 'ACTIVE';
+
+export function isEndedOrHiddenAuction(item: AuctionDto, now = Date.now()): boolean {
+  const status = String(item.auctionStatus ?? '').toUpperCase();
+  if (
+    status === 'END' ||
+    status === '3' ||
+    status === 'CANCELLED' ||
+    status === '4' ||
+    status === 'DRAFT' ||
+    status === '0'
+  ) {
+    return true;
+  }
+  const endMs = Date.parse(item.endAt);
+  return Number.isFinite(endMs) && endMs <= now;
+}
+
 export const auctionService = {
-  async list(pageIndex = 1, type?: number, keyword?: string, pageSize = 20) {
+  async list(
+    pageIndex = 1,
+    type?: number,
+    keyword?: string,
+    pageSize = 20,
+    status?: ActiveAuctionStatusFilter
+  ) {
     return unwrap((await apiClient.get<ApiResponse<PagedResult<AuctionDto>>>('/auctions', {
-      params: { pageIndex, pageSize, type, keyword: keyword || undefined },
+      params: {
+        pageIndex,
+        pageSize,
+        type,
+        keyword: keyword || undefined,
+        status: status || undefined,
+      },
     })).data);
   },
   async detail(id: string) { return unwrap((await apiClient.get<ApiResponse<AuctionDto>>(`/auctions/${id}`)).data); },

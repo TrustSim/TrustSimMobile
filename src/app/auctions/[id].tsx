@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -18,7 +19,8 @@ import AuctionAlertManager from '../../components/auction/AuctionAlertManager';
 import { auctionCardState } from '../../components/auction/AuctionCard';
 import { getCarrierAccentColor } from '../../components/chat/ChatAuctionCard';
 import SimNumber from '../../components/SimNumber';
-import { Colors, Spacing } from '../../constants/theme';
+import { Config } from '../../constants/Config';
+import { BorderRadius, Colors, Spacing } from '../../constants/theme';
 
 function formatDateTime(value?: string): string {
   if (!value) return 'Chưa công bố';
@@ -121,6 +123,22 @@ export default function AuctionDetail() {
     }
   }
 
+  const handleOpenWebAuction = useCallback(async () => {
+    const targetId = auction?.id || id;
+    if (!targetId) return;
+    const url = `${Config.WEB_BASE_URL}/auctions/${targetId}`;
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        Alert.alert('Không thể mở trình duyệt', `Vui lòng truy cập trên Web: ${url}`);
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Không thể mở liên kết', `Vui lòng mở thủ công trên Web: ${url}`);
+    }
+  }, [auction?.id, id]);
+
   const state = auction ? auctionCardState(auction, now) : null;
   const isDutch = auction ? ['DUTCH', '1'].includes(String(auction.auctionType).toUpperCase()) : false;
   const primaryPrice = auction
@@ -195,7 +213,7 @@ export default function AuctionDetail() {
                   <Text style={styles.carrierName}>{auction.carrierName || 'Nhà mạng'}</Text>
                   <Text style={styles.dot}>·</Text>
                   <Text style={styles.auctionType}>
-                    {isDutch ? 'Đấu giá Hà Lan' : 'Đấu giá Kiểu Anh'}
+                    {isDutch ? 'Đấu giá giảm dần' : 'Đấu giá tăng dần'}
                   </Text>
                 </View>
 
@@ -323,6 +341,32 @@ export default function AuctionDetail() {
                 </View>
               </View>
 
+              {state.live ? (
+                <View style={styles.liveCompanionBox}>
+                  <View style={styles.liveCompanionTop}>
+                    <View style={styles.liveCompanionDot} />
+                    <Text style={styles.liveCompanionTitle}>
+                      Phiên đang mở trả giá trực tiếp
+                    </Text>
+                  </View>
+                  <Text style={styles.liveCompanionDesc}>
+                    {auction.isUserRegistered
+                      ? 'Bạn đã đặt cọc thành công. Mở phòng đấu giá trên Web TrustSim để tham gia trả giá thời gian thực.'
+                      : 'Cổng đặt cọc đã đóng. Bạn vẫn có thể theo dõi diễn biến giá trực tiếp trên Web TrustSim.'}
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Mở phòng đấu giá trên Web TrustSim"
+                    style={styles.liveCompanionCta}
+                    activeOpacity={0.88}
+                    onPress={() => void handleOpenWebAuction()}
+                  >
+                    <MaterialCommunityIcons name="open-in-new" size={16} color={Colors.navy} />
+                    <Text style={styles.liveCompanionCtaText}>Mở phòng đấu giá trên Web</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
               {canRegister ? (
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -350,6 +394,13 @@ export default function AuctionDetail() {
                       : `Đặt cọc & đăng ký · ${auction.depositAmount.toLocaleString('vi-VN')} ₫`}
                   </Text>
                 </TouchableOpacity>
+              ) : !state.live && !state.ended && auction.isUserRegistered ? (
+                <View style={styles.registeredNoticeBox}>
+                  <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.success} />
+                  <Text style={styles.registeredNoticeText}>
+                    Bạn đã đặt cọc thành công. Khi đến giờ mở phiên, hãy vào Web TrustSim để trả giá trực tiếp.
+                  </Text>
+                </View>
               ) : null}
 
               <Text style={styles.escrowNote}>
@@ -593,7 +644,7 @@ const styles = StyleSheet.create({
   primaryCta: {
     marginTop: 14,
     minHeight: 46,
-    borderRadius: 12,
+    borderRadius: BorderRadius.full,
     backgroundColor: Colors.navy,
     flexDirection: 'row',
     alignItems: 'center',
@@ -602,6 +653,68 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   primaryCtaText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  liveCompanionBox: {
+    marginTop: 14,
+    backgroundColor: Colors.navy,
+    borderRadius: 16,
+    padding: 15,
+    gap: 10,
+  },
+  liveCompanionTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveCompanionDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#34D399',
+  },
+  liveCompanionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  liveCompanionDesc: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#CBD5E1',
+  },
+  liveCompanionCta: {
+    marginTop: 2,
+    height: 44,
+    borderRadius: BorderRadius.full,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 16,
+  },
+  liveCompanionCtaText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: Colors.navy,
+  },
+  registeredNoticeBox: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: Colors.successLight,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    borderRadius: 12,
+    padding: 12,
+  },
+  registeredNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.success,
+    fontWeight: '600',
+  },
   escrowNote: {
     marginTop: 12,
     fontSize: 11.5,
