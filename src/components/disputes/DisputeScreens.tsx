@@ -11,8 +11,8 @@ import { disputeRequestId, disputeWorkflow, type DisputeView, type Eligibility, 
 import { Header } from '../Header';
 import { AuthorizedImage } from '../AuthorizedImage';
 
-const names: Record<string, string> = { OPEN: 'Đã tiếp nhận', INVESTIGATING: 'Đang xác minh', REJECTED: 'Phản ánh chưa đủ cơ sở', RESOLVED_FAVOR_BUYER: 'Kết luận có lợi người mua', RESOLVED_FAVOR_SELLER: 'Kết luận có lợi người bán' };
-const eventNames: Record<string, string> = { CREATED: 'Tiếp nhận phản ánh', HOLD_CREATED: 'Tạm dừng giao dịch', EVIDENCE_ADDED: 'Bổ sung bằng chứng', RESOLVED: 'Ghi kết luận', REJECTED: 'Bác phản ánh', HOLD_RELEASED: 'Tiếp tục giao dịch' };
+const names: Record<string, string> = { OPEN: 'Đã tiếp nhận', INVESTIGATING: 'Đang xác minh', REJECTED: 'Từ chối khiếu nại', RESOLVED_FAVOR_BUYER: 'Kết luận có lợi người mua', RESOLVED_FAVOR_SELLER: 'Kết luận có lợi người bán' };
+const eventNames: Record<string, string> = { CREATED: 'Tiếp nhận phản ánh', HOLD_CREATED: 'Tạm dừng giao dịch', EVIDENCE_ADDED: 'Bổ sung bằng chứng', EVIDENCE_REQUESTED: 'Yêu cầu bổ sung bằng chứng', RESOLVED: 'Ghi kết luận', REJECTED: 'Bác phản ánh', HOLD_RELEASED: 'Tiếp tục giao dịch', FINANCIALLY_SETTLED: 'Đã xử lý ký quỹ' };
 const message = (e: unknown) => axios.isAxiosError(e) ? e.response?.status === 409
   ? 'Hồ sơ vừa thay đổi. Vui lòng xem trạng thái mới trước khi gửi lại; nội dung bạn soạn vẫn được giữ.'
   : e.response?.data?.message || 'Không thể kết nối. Vui lòng thử lại.' : e instanceof Error ? e.message : 'Không thể xử lý yêu cầu.';
@@ -139,6 +139,18 @@ export function DisputeDetailScreen({ id }: { id: string }) {
       {ticket.hold?.isActive && <View style={s.notice}><Text style={s.body}>Giao dịch đang tạm dừng để xem xét phản ánh. Kết luận không đồng nghĩa đã hoàn tiền hoặc giải ngân.</Text></View>}
       <Text style={s.body}>{ticket.reason}</Text>
       {!!ticket.adminResolutionNotes && <View style={s.section}><Text style={s.label}>Kết luận</Text><Text style={s.body}>{ticket.adminResolutionNotes}</Text></View>}
+      {ticket.evidenceRequest && <View style={s.notice}>
+        <Text style={s.label}>{ticket.evidenceRequest.isAnswered ? "Đã bổ sung · Chờ xem xét" : "Yêu cầu bổ sung bằng chứng"}</Text>
+        <Text style={s.body}>{({ BUYER: "Bên mua", SELLER: "Bên bán", BOTH: "Cả hai bên" })[ticket.evidenceRequest.party]}</Text>
+        <Text style={s.body}>{ticket.evidenceRequest.instructions}</Text>
+        <Text style={s.body}>Hạn gửi {new Date(ticket.evidenceRequest.dueAt).toLocaleString("vi-VN")}</Text>
+      </View>}
+      {ticket.resolution?.settlement ? <View style={s.notice}>
+        <Text style={s.label}>{ticket.resolution.settlement.action === "BUYER_REFUND" ? "Đã hoàn tiền vào ví người mua" : "Đã giải ngân vào ví người bán"}</Text>
+        <Text style={s.body}>{ticket.resolution.settlement.recipientAmount.toLocaleString("vi-VN")} đ</Text>
+      </View> : ticket.resolution?.financialStatus === "PENDING_ADMIN_ACTION" || ticket.resolution?.financialStatus === "AWAITING_TRADE_RESUME" ? <View style={s.notice}>
+        <Text style={s.body}>{ticket.resolution.financialStatus === "AWAITING_TRADE_RESUME" ? "Chờ admin gỡ tạm giữ" : ticket.status === "RESOLVED_FAVOR_BUYER" ? "Chờ admin xác nhận hoàn tiền" : "Chờ admin xử lý ký quỹ"}</Text>
+      </View> : null}
       <Text style={s.label}>Bộ bằng chứng đã nộp ({ticket.proofs.length}/10 ảnh — chạm ảnh để xem chi tiết)</Text>
       <View style={s.thumbRow}>
         {ticket.proofs.map(p => {

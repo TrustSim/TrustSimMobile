@@ -49,7 +49,7 @@ export default function KycReviewScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.title}>Kiểm tra thông tin định danh</Text>
         {!result ? <><Text style={styles.body}>Phiên xem lại không còn trên thiết bị. Vui lòng chụp lại giấy tờ để tiếp tục.</Text><Button title="Bắt đầu lại" onPress={() => router.replace('/kyc')} /></> : <>
-          <Text style={styles.body}>Đối chiếu với giấy tờ và sửa những chỗ AI đọc chưa đúng. Nếu thông tin được chỉnh sửa hoặc hồ sơ chưa đạt điều kiện tự động, chuyên viên sẽ kiểm tra.</Text>
+          <Text style={styles.body}>Ảnh khuôn mặt đã đạt ngưỡng tự động (≥ 80%). Hãy đối chiếu kỹ thông tin AI trích xuất với ảnh CCCD. Nếu dữ liệu OCR bị mờ hoặc lệch, hãy chụp lại giấy tờ rõ nét và nộp lại để được duyệt tự động ngay.</Text>
           {expired && <Text accessibilityRole="alert" style={styles.error}>Phiên đã hết hạn. Vui lòng chụp lại giấy tờ.</Text>}
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {[[kycStore.frontUri, 'Mặt trước căn cước'], [kycStore.backUri, 'Mặt sau căn cước']].map(([uri, label]) => uri && <View key={label}><Text style={styles.label}>{label}</Text><Image source={{ uri }} accessibilityLabel={label!} style={styles.photo} resizeMode="contain" /></View>)}
@@ -62,7 +62,7 @@ export default function KycReviewScreen() {
           <Button title="Khôi phục thông tin AI đọc được" variant="outline" disabled={busy || expired} onPress={() => { setData(original); setAccepted(false); setErrors({}); }} />
           <View style={styles.consent}><Switch accessibilityLabel="Tôi đã đối chiếu thông tin với giấy tờ của mình" value={accepted} disabled={busy || expired} onValueChange={setAccepted} /><Text style={[styles.body, { flex: 1 }]}>Tôi đã đối chiếu và xác nhận thông tin khai báo khớp với giấy tờ của mình.</Text></View>
           {busy && <ActivityIndicator color={Colors.navy} />}
-          <Button title="Xác nhận & gửi đối soát" disabled={!accepted || busy || expired} loading={busy} onPress={submit} />
+          <Button title="Xác nhận & hoàn tất eKYC" disabled={!accepted || busy || expired} loading={busy} onPress={submit} />
           <Button title={expired ? 'Chụp lại giấy tờ' : 'Quay lại chụp giấy tờ'} variant="ghost" disabled={busy} onPress={() => { kycStore.clear(); router.replace('/kyc'); }} />
         </>}
       </ScrollView>

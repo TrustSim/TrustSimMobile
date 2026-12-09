@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -30,7 +30,7 @@ function getSimStatusMeta(sim: SimOwnershipDto): {
   bgColor: string;
   isVerified: boolean;
 } {
-  if (sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE') {
+  if (sim.verificationStatus === 'VERIFIED') {
     return {
       label: 'Chính chủ',
       dotColor: '#10B981',
@@ -70,6 +70,7 @@ export default function SimVerificationTabScreen() {
   const router = useRouter();
   const { profile } = useAuth();
   const [ownerships, setOwnerships] = useState<SimOwnershipDto[]>([]);
+  const inventoryRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -87,29 +88,43 @@ export default function SimVerificationTabScreen() {
   const isEkycVerified = profile?.verificationStatus === 'VERIFIED';
 
   const loadData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+    const requestId = ++inventoryRequest.current;
+    setRefreshing(isRefresh);
+    setLoading(!isRefresh);
 
     try {
-      const ownRes = await simService.getMyOwnerships({ pageIndex: 1, pageSize: 50 });
-      if (ownRes.success && ownRes.data?.items) {
-        setOwnerships(ownRes.data.items.filter((sim) =>
-          sim.verificationStatus === 'VERIFIED' || sim.ownershipStatus === 'ACTIVE'
-        ));
-      } else {
-        setOwnerships([]);
+      const bySimId = new Map<string, SimOwnershipDto>();
+      let pageIndex = 1;
+      while (requestId === inventoryRequest.current) {
+        const response = await simService.getMyOwnerships({ pageIndex, pageSize: 50, status: 'ACTIVE' });
+        if (requestId !== inventoryRequest.current) return;
+        if (!response.success || !response.data) throw new Error(response.message || 'Không thể tải kho SIM.');
+
+        for (const sim of response.data.items) {
+          if (sim.ownershipStatus !== 'ACTIVE' || !sim.simNumberId) continue;
+          const previous = bySimId.get(sim.simNumberId);
+          if (!previous || Date.parse(sim.createdDate) > Date.parse(previous.createdDate)) {
+            bySimId.set(sim.simNumberId, sim);
+          }
+        }
+        if (!response.data.hasNextPage) break;
+        pageIndex += 1;
       }
+      if (requestId === inventoryRequest.current) setOwnerships(Array.from(bySimId.values()));
     } catch {
-      setOwnerships([]);
+      if (requestId === inventoryRequest.current && !isRefresh) setOwnerships([]);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === inventoryRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadData(false);
+      return () => { inventoryRequest.current += 1; };
     }, [loadData])
   );
 
@@ -321,7 +336,7 @@ export default function SimVerificationTabScreen() {
                 const statusMeta = getSimStatusMeta(sim);
 
                 return (
-                  <View key={sim.id} style={styles.simCardOuter}>
+                  <View key={sim.simNumberId} style={styles.simCardOuter}>
                     {/* Soft Cloud Inner Stage */}
                     <View style={styles.simStageInner}>
                       {/* Top Row: Carrier Pill + Status Pill */}
