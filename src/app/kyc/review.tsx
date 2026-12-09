@@ -49,7 +49,7 @@ export default function KycReviewScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.title}>Kiểm tra thông tin định danh</Text>
         {!result ? <><Text style={styles.body}>Phiên xem lại không còn trên thiết bị. Vui lòng chụp lại giấy tờ để tiếp tục.</Text><Button title="Bắt đầu lại" onPress={() => router.replace('/kyc')} /></> : <>
-          <Text style={styles.body}>Đối chiếu với giấy tờ và sửa những chỗ AI đọc chưa đúng. Hồ sơ được chuyên viên kiểm tra trước khi xác thực.</Text>
+          <Text style={styles.body}>Đối chiếu với giấy tờ và sửa những chỗ AI đọc chưa đúng. Nếu thông tin được chỉnh sửa hoặc hồ sơ chưa đạt điều kiện tự động, chuyên viên sẽ kiểm tra.</Text>
           {expired && <Text accessibilityRole="alert" style={styles.error}>Phiên đã hết hạn. Vui lòng chụp lại giấy tờ.</Text>}
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {[[kycStore.frontUri, 'Mặt trước căn cước'], [kycStore.backUri, 'Mặt sau căn cước']].map(([uri, label]) => uri && <View key={label}><Text style={styles.label}>{label}</Text><Image source={{ uri }} accessibilityLabel={label!} style={styles.photo} resizeMode="contain" /></View>)}
