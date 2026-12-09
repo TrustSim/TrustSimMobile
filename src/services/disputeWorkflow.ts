@@ -9,6 +9,8 @@ export interface DisputeView {
   adminResolutionNotes?: string; resolvedAt?: string;
   capabilities: { canAddEvidence: boolean };
   hold?: { isActive: boolean };
+  evidenceRequest?: { party: 'BUYER' | 'SELLER' | 'BOTH'; instructions: string; dueAt: string; isAnswered: boolean };
+  resolution?: { financialStatus: string; settlement?: { action: 'BUYER_REFUND' | 'SELLER_PAYOUT'; recipientAmount: number } | null };
   proofs: { id: string; fileName: string; uploadedAtUtc: string }[];
 }
 export interface Eligibility { canCreateDispute: boolean; reason?: string; existingDisputeId?: string; isOnHold: boolean }

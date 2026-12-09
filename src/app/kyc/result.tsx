@@ -24,7 +24,7 @@ export default function KycResultScreen() {
   const draft = !!result?.reviewExpiresAt && !result.userConfirmedAt;
   const fullName = result?.reviewedData?.fullName || result?.fullName;
   const identityNumber = result?.reviewedData?.identityNumber || result?.identityNumber;
-  const title = verified ? 'Đã xác thực danh tính' : rejected ? 'Hồ sơ chưa được chấp nhận' : expired ? 'Hồ sơ đã hết hạn' : draft ? 'Bạn chưa gửi xác nhận' : 'Hồ sơ đang chờ đối soát';
+  const title = verified ? 'Đã xác thực danh tính' : rejected ? 'Hồ sơ chưa được chấp nhận' : expired ? 'Hồ sơ đã hết hạn' : draft ? 'Bạn chưa gửi xác nhận' : 'Cần nộp lại hồ sơ eKYC';
   useFocusEffect(useCallback(() => {
     let active = true;
     setNowMs(Date.now());
@@ -58,7 +58,7 @@ export default function KycResultScreen() {
             {loading && <ActivityIndicator color={Colors.navy} />}
             {!!error && <Text accessibilityRole="alert" style={styles.subtitle}>{error}</Text>}
             <Text style={styles.subtitle}>
-              {verified ? "Thông tin định danh đã được xác minh." : rejected ? result?.rejectionReason || "Vui lòng kiểm tra và nộp lại giấy tờ." : "Thông tin định danh chỉ được cập nhật sau khi hồ sơ được duyệt."}
+              {verified ? "Thông tin định danh đã được xác minh tự động bằng Amazon Rekognition." : rejected ? result?.rejectionReason || "Thông tin hoặc khuôn mặt chưa đạt điều kiện tự duyệt (≥ 80%). Vui lòng chụp lại rõ nét và nộp lại." : "Hệ thống hiện xác thực tự động (ngưỡng ≥ 80%). Vui lòng chụp lại ảnh CCCD và khuôn mặt để hoàn tất xác minh."}
             </Text>
 
         <VerificationStatusBadge

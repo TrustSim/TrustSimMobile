@@ -78,11 +78,14 @@ export default function SimVerifyScreen() {
     setLoading(true);
     try {
       const res = await simService.sendSimOtp(clean);
-      if (res.success) {
+      if (res.success && res.data?.isSuccess) {
         setPhoneNumber(clean);
         setStep(2);
+        if (res.data.isDemoFallback) {
+          Alert.alert('Mã OTP dùng cho demo', res.data.message || 'Lấy mã trong log backend.');
+        }
       } else {
-        setError(res.message || 'Không thể gửi mã OTP tới số này.');
+        setError(res.data?.message || res.message || 'Không thể gửi mã OTP tới số này.');
       }
     } catch (err: any) {
       const msg = extractErrorMessage(err, 'Không thể gửi mã OTP tới số này.');

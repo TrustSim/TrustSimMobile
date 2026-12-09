@@ -14,8 +14,8 @@ export const simService = {
     return res.data;
   },
   // Phase 1: Send SMS OTP to phone number (Proof of Possession)
-  async sendSimOtp(phoneNumber: string): Promise<ApiResponse<any>> {
-    const res = await apiClient.post<ApiResponse<any>>('/sims/ownership-verification/send-otp', {
+  async sendSimOtp(phoneNumber: string): Promise<ApiResponse<{ isSuccess: boolean; isDemoFallback?: boolean; message?: string }>> {
+    const res = await apiClient.post<ApiResponse<{ isSuccess: boolean; isDemoFallback?: boolean; message?: string }>>('/sims/ownership-verification/send-otp', {
       phoneNumber,
     });
     return res.data;
@@ -34,7 +34,7 @@ export const simService = {
   async getMyOwnerships(
     params?: SimOwnershipQueryFilter & { search?: string }
   ): Promise<ApiResponse<PagedResult<SimOwnershipDto>>> {
-    const cleanParams: Record<string, any> = {};
+    const cleanParams: Record<string, any> = { status: 'ACTIVE' };
     if (params) {
       if (params.pageIndex !== undefined) cleanParams.pageIndex = params.pageIndex;
       if (params.pageSize !== undefined) cleanParams.pageSize = params.pageSize;
